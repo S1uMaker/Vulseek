@@ -146,7 +146,7 @@ export type ScanCandidateQueueJob = {
 export type AgentProfileLike = {
 	agentProfileId: string;
 	name: string;
-	provider: "codex" | "claude_code" | "grok_build";
+	provider: "codex" | "claude_code" | "opencode";
 	authMode: "api_key" | "host_home";
 	homePath: string;
 	baseUrl: string;

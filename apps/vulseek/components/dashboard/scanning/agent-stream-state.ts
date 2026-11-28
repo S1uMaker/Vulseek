@@ -37,12 +37,12 @@ export const isAgentStreamNearBottom = ({
 }) => scrollHeight - scrollTop - clientHeight <= 24;
 
 export const formatAgentStreamProvider = (
-	provider: "codex" | "claude-code" | "grok" | undefined,
+	provider: "codex" | "claude-code" | "opencode" | undefined,
 ) =>
 	provider === "claude-code"
 		? "CLAUDE CODE"
-		: provider === "grok"
-			? "GROK BUILD"
+		: provider === "opencode"
+			? "OPENCODE"
 			: "CODEX";
 
 const compactPreviewText = (value: string) => value.replace(/\s+/g, " ").trim();

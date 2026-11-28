@@ -17,13 +17,13 @@ import { HandleAgentProfile } from "./handle-agent-profile";
 const PROVIDER_LABEL: Record<string, string> = {
 	codex: "Codex",
 	claude_code: "Claude Code",
-	grok_build: "Grok Build",
+	opencode: "OpenCode",
 };
 
 const HOME_LABEL: Record<string, string> = {
 	codex: "codex home",
 	claude_code: "claude home",
-	grok_build: "grok home",
+	opencode: "opencode home",
 };
 
 export const AgentProfilesForm = () => {
@@ -46,7 +46,7 @@ export const AgentProfilesForm = () => {
 								Agent Profiles
 							</CardTitle>
 							<CardDescription>
-								Configure how Codex, Claude Code, or Grok agents authenticate
+								Configure how Codex, Claude Code, or OpenCode agents authenticate
 								and run inside scan sandbox containers
 							</CardDescription>
 						</div>

@@ -174,11 +174,11 @@ const resolveScanJobBaseDir = async (scanJobId: string) => {
 
 const toAgentProvider = (
 	provider?: string | null,
-): "codex" | "claude" | "grok" =>
+): "codex" | "claude" | "opencode" =>
 	provider === "claude_code"
 		? "claude"
-		: provider === "grok_build"
-			? "grok"
+		: provider === "opencode"
+			? "opencode"
 			: "codex";
 
 const resolveTaskAgentProvider = (
@@ -218,7 +218,7 @@ export type AgentTaskRuntime = {
 	status: string;
 	containerName: string | null;
 	sessionId: string | null;
-	provider: "codex" | "claude" | "grok";
+	provider: "codex" | "claude" | "opencode";
 	baseDir: string;
 	runtimeDir: string;
 	stdoutPath: string;

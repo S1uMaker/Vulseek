@@ -171,9 +171,6 @@ describe("checkout tools definition", () => {
 			"const fullObjective = objective.length > 4e3 ? objective : null",
 		);
 		expect(codexAcpPatch).not.toMatch(/^ @@/m);
-		expect(toolsDockerfile).toContain("https://x.ai/cli/install.sh");
-		expect(toolsDockerfile).not.toContain("COPY grok /usr/local/bin/grok");
-		expect(toolsDockerfile).toContain("grok --version");
 		expect(checkoutDockerfile).toContain("ARG VULSEEK_TOOLS_IMAGE");
 		expect(checkoutDockerfile).not.toContain("# syntax=docker/dockerfile:1");
 		expect(checkoutDockerfile).toContain(

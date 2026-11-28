@@ -29,7 +29,7 @@ import {
 export type TaskAgentProfileSnapshot = {
 	agentProfileId: string | null;
 	name: string | null;
-	provider: "codex" | "claude_code" | "grok_build" | null;
+	provider: "codex" | "claude_code" | "opencode" | null;
 	authMode: "api_key" | "host_home" | null;
 	homePath: string | null;
 	baseUrl: string | null;

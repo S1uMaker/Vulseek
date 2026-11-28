@@ -1758,6 +1758,20 @@
       "when": 1788451200000,
       "tag": "0250_scan_ledger_functions",
       "breakpoints": true
+    },
+    {
+      "idx": 251,
+      "version": "7",
+      "when": 1788537600000,
+      "tag": "0251_agent_provider_opencode",
+      "breakpoints": true
+    },
+    {
+      "idx": 252,
+      "version": "7",
+      "when": 1788624000000,
+      "tag": "0252_agent_provider_drop_grok_build",
+      "breakpoints": true
     }
   ]
 }

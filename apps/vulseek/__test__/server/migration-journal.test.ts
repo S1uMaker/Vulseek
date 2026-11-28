@@ -26,8 +26,8 @@ describe("migration journal", () => {
 			.filter((tag) => !journalTags.has(tag))
 			.sort();
 
-		expect(journal.entries).toHaveLength(251);
-		expect(journal.entries.at(-1)?.tag).toBe("0250_scan_ledger_functions");
+		expect(journal.entries).toHaveLength(253);
+		expect(journal.entries.at(-1)?.tag).toBe("0252_agent_provider_drop_grok_build");
 		expect(unregisteredTags).toEqual(["0057_damp_prism"]);
 		expect(journal.entries.map((entry) => entry.idx)).toEqual(
 			journal.entries.map((_, index) => index),

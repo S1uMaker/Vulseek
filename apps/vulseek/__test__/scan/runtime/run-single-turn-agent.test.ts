@@ -3,14 +3,13 @@ import { z } from "zod";
 import {
 	buildAgentProfileHomeDirName,
 	buildCodexConfigToml,
-	buildGrokConfigToml,
 	buildJobAgentHomePathInContainer,
 	buildJobAgentHomePathOnHost,
+	buildOpenCodeConfigJson,
 	buildResearchContainerEnvPairs,
 	buildStructuredOutputPromptSuffix,
 	mapClaudeReasoningEffort,
 	mapClaudeSettingsEffort,
-	mapGrokReasoningEffort,
 	remapScanContextAppPathToHost,
 	requireResearchDatabaseContext,
 } from "../../../../../packages/server/src/services/scan/runtime/run-single-turn-agent";
@@ -174,28 +173,26 @@ describe("buildCodexConfigToml", () => {
 	});
 });
 
-describe("buildGrokConfigToml", () => {
-	test("writes GROK_HOME config with xAI model and always-approve", () => {
-		const config = buildGrokConfigToml({
-			...codexProfile("api_key"),
-			provider: "grok_build",
-			baseUrl: "https://api.x.ai/v1",
-			model: "grok-4.6",
-			thinkingLevel: "xhigh",
-		});
-		expect(config).toContain('default = "grok-4.6"');
-		expect(config).toContain('default_reasoning_effort = "xhigh"');
-		expect(config).toContain('[model."grok-4.6"]');
-		expect(config).toContain('base_url = "https://api.x.ai/v1"');
-		expect(config).toContain('env_key = "XAI_API_KEY"');
-		expect(config).toContain('permission_mode = "always-approve"');
-		expect(config).not.toContain("sk-");
-	});
-
-	test("maps thinking levels onto grok reasoning effort", () => {
-		expect(mapGrokReasoningEffort("medium")).toBe("medium");
-		expect(mapGrokReasoningEffort("extra-high")).toBe("xhigh");
-		expect(mapGrokReasoningEffort("unknown")).toBe("high");
+describe("buildOpenCodeConfigJson", () => {
+	test("writes an openai-compatible provider with env-based key and default model", () => {
+		const config = JSON.parse(
+			buildOpenCodeConfigJson({
+				...codexProfile("api_key"),
+				provider: "opencode",
+				baseUrl: "https://opencode.ai/zen/go/v1",
+				model: "glm-5.3",
+			}),
+		);
+		expect(config.model).toBe("vulseek/glm-5.3");
+		expect(config.providers.vulseek.settings.baseURL).toBe(
+			"https://opencode.ai/zen/go/v1",
+		);
+		expect(config.providers.vulseek.env).toContain("VULSEEK_PROVIDER_API_KEY");
+		expect(config.providers.vulseek.models["glm-5.3"]).toBeDefined();
+		expect(config.providers.vulseek.package).toBe(
+			"@opencode/ai/providers/openai-compatible",
+		);
+		expect(JSON.stringify(config)).not.toContain("sk-");
 	});
 });
 

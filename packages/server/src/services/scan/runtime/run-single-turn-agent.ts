@@ -261,7 +261,6 @@ const buildCodexAuthJson = (agentProfile: AgentProfileLike) =>
 		2,
 	);
 
-const GROK_REASONING_EFFORTS = new Set(["xhigh", "high", "medium", "low"]);
 const CLAUDE_REASONING_EFFORTS = new Set([
 	"low",
 	"medium",
@@ -269,19 +268,6 @@ const CLAUDE_REASONING_EFFORTS = new Set([
 	"xhigh",
 	"max",
 ]);
-
-export const mapGrokReasoningEffort = (
-	thinkingLevel: string | null | undefined,
-) => {
-	const value = (thinkingLevel || "").trim().toLowerCase();
-	if (GROK_REASONING_EFFORTS.has(value)) {
-		return value;
-	}
-	if (value === "extra high" || value === "extra-high" || value === "highest") {
-		return "xhigh";
-	}
-	return "high";
-};
 
 export const mapClaudeReasoningEffort = (
 	thinkingLevel: string | null | undefined,
@@ -309,40 +295,41 @@ export const mapClaudeSettingsEffort = (
 	return effort === "max" ? "xhigh" : effort;
 };
 
-export const buildGrokConfigToml = (agentProfile: AgentProfileLike) => {
-	const modelId = agentProfile.model.trim() || "grok-4.6";
-	const effort = agentProfile.thinkingLevelEnabled
-		? mapGrokReasoningEffort(agentProfile.thinkingLevel)
-		: "high";
-	const modelTable = `model.${JSON.stringify(modelId)}`;
-	const apiKeyLines =
-		resolveAgentAuthMode(agentProfile) === "api_key"
-			? [`env_key = "XAI_API_KEY"`]
-			: [];
-	return [
-		`[ui]`,
-		`permission_mode = "always-approve"`,
-		`yolo = true`,
-		``,
-		`[models]`,
-		`default = ${JSON.stringify(modelId)}`,
-		`default_reasoning_effort = ${JSON.stringify(effort)}`,
-		``,
-		`[${modelTable}]`,
-		`model = ${JSON.stringify(modelId)}`,
-		`name = ${JSON.stringify(modelId)}`,
-		`base_url = ${JSON.stringify(agentProfile.baseUrl)}`,
-		...apiKeyLines,
-	].join("\n");
+export const OPENCODE_PROVIDER_ID = "vulseek";
+
+/**
+ * opencode reads credentials through the provider's `env` list, so the
+ * profile's API key is injected as an environment variable and referenced
+ * from the generated config.
+ */
+export const buildOpenCodeConfigJson = (agentProfile: AgentProfileLike) => {
+	const modelId = agentProfile.model.trim();
+	return JSON.stringify(
+		{
+			$schema: "https://opencode.ai/config.json",
+			...(modelId ? { model: `${OPENCODE_PROVIDER_ID}/${modelId}` } : {}),
+			providers: {
+				[OPENCODE_PROVIDER_ID]: {
+					name: "Vulseek",
+					env: ["VULSEEK_PROVIDER_API_KEY"],
+					package: "@opencode/ai/providers/openai-compatible",
+					settings: { baseURL: agentProfile.baseUrl },
+					models: modelId ? { [modelId]: { name: modelId } } : {},
+				},
+			},
+		},
+		null,
+		2,
+	);
 };
 
-const buildGrokEnvPairs = (
+const buildOpenCodeEnvPairs = (
 	agentProfile: AgentProfileLike,
-	grokHome: string,
+	opencodeConfigPath: string,
 ) => [
-	`GROK_HOME=${grokHome}`,
+	`OPENCODE_CONFIG=${opencodeConfigPath}`,
 	...(resolveAgentAuthMode(agentProfile) === "api_key"
-		? [`XAI_API_KEY=${agentProfile.apiKey}`]
+		? [`VULSEEK_PROVIDER_API_KEY=${agentProfile.apiKey}`]
 		: []),
 	...parseAgentProfileEnvPairs(agentProfile),
 ];
@@ -1243,48 +1230,52 @@ const initializeClaudeHomeInContainer = async (
 	);
 };
 
-const copyGrokAssetsToContainerHome = async (
+const copyOpenCodeAssetsToContainerHome = async (
 	containerName: string,
-	grokHome: string,
+	agentHome: string,
 	agentProfile?: AgentProfileLike | null,
 ) => {
-	if (!agentProfile || agentProfile.provider !== "grok_build") {
+	if (!agentProfile || agentProfile.provider !== "opencode") {
 		return;
 	}
+	const opencodeHome = path.posix.join(agentHome, ".config/opencode");
+	const configPath = path.posix.join(opencodeHome, "opencode.json");
 	if (resolveAgentAuthMode(agentProfile) === "host_home") {
 		const hostPath = resolveAgentHomeHostPath(agentProfile);
 		if (!hostPath) {
 			throw new Error(
-				"Grok Build host home auth mode is enabled but no home path was configured on the agent profile.",
+				"OpenCode host home auth mode is enabled but no home path was configured on the agent profile.",
 			);
 		}
 		await copyHostFileToContainer({
 			containerName,
-			sourcePath: path.join(hostPath, "config.toml"),
-			targetPath: path.posix.join(grokHome, "config.toml"),
-			description: "Grok Build host home config.toml",
+			sourcePath: path.join(hostPath, ".config/opencode/opencode.json"),
+			targetPath: configPath,
+			description: "OpenCode host home opencode.json",
+		}).catch(async () => {
+			// No host config — fall back to the generated provider config.
+			await writeContainerFile(
+				containerName,
+				configPath,
+				`${buildOpenCodeConfigJson(agentProfile)}\n`,
+			);
 		});
 		await copyHostFileToContainer({
 			containerName,
-			sourcePath: path.join(hostPath, "auth.json"),
-			targetPath: path.posix.join(grokHome, "auth.json"),
-			description: "Grok Build host home auth.json",
+			sourcePath: path.join(hostPath, ".local/share/opencode/auth.json"),
+			targetPath: path.posix.join(agentHome, ".local/share/opencode/auth.json"),
+			description: "OpenCode host home auth.json",
 		}).catch(() => {
-			// Cached browser login is optional when XAI_API_KEY is also set.
+			// auth.json is optional when the provider key comes from env.
 		});
-		await waitForContainerPaths(containerName, [
-			path.posix.join(grokHome, "config.toml"),
-		]);
-		return;
+	} else {
+		await writeContainerFile(
+			containerName,
+			configPath,
+			`${buildOpenCodeConfigJson(agentProfile)}\n`,
+		);
 	}
-	await writeContainerFile(
-		containerName,
-		`${grokHome}/config.toml`,
-		`${buildGrokConfigToml(agentProfile)}\n`,
-	);
-	await waitForContainerPaths(containerName, [
-		path.posix.join(grokHome, "config.toml"),
-	]);
+	await waitForContainerPaths(containerName, [configPath]);
 };
 
 const copyClaudeAssetsToContainerHome = async (
@@ -1930,18 +1921,6 @@ const prepareTaskAgentHomeInContainer = async (input: {
 					input.agentProfile,
 				),
 		);
-	} else if (input.agentProvider === "grok_build") {
-		await withHostBootstrapLog(
-			input.logPath,
-			"agent_home_copy_grok_assets",
-			"",
-			() =>
-				copyGrokAssetsToContainerHome(
-					input.containerName,
-					input.agentHomePathInContainer,
-					input.agentProfile,
-				),
-		);
 	} else {
 		await withHostBootstrapLog(
 			input.logPath,
@@ -2184,46 +2163,31 @@ export const runSingleTurnAgentInContainer = async (
 							input.agentProfile,
 							taskAgentHome.agentHomePathInContainer,
 						)
-					: agentProvider === "grok_build"
-						? buildGrokEnvPairs(
-								input.agentProfile,
-								taskAgentHome.agentHomePathInContainer,
-							)
-						: parseAgentProfileEnvPairs(input.agentProfile),
+					: agentProvider === "opencode"
+							? buildOpenCodeEnvPairs(
+									input.agentProfile,
+									path.posix.join(
+										taskAgentHome.agentHomePathInContainer,
+										".config/opencode/opencode.json",
+									),
+								)
+							: parseAgentProfileEnvPairs(input.agentProfile),
 			)
 		: {};
 	const driverProvider =
 		input.agentProfile?.provider === "claude_code"
 			? "claude"
-			: input.agentProfile?.provider === "grok_build"
-				? "grok"
+			: input.agentProfile?.provider === "opencode"
+				? "opencode"
 				: "codex";
-	const grokAdapterArgs =
-		driverProvider === "grok"
-			? [
-					"agent",
-					"--always-approve",
-					"--no-leader",
-					...(input.agentProfile?.model
-						? ["--model", input.agentProfile.model]
-						: []),
-					...(input.agentProfile?.thinkingLevelEnabled
-						? [
-								"--reasoning-effort",
-								mapGrokReasoningEffort(input.agentProfile.thinkingLevel),
-							]
-						: []),
-					"stdio",
-				]
-			: undefined;
 	const buildDriverTaskInput = () => ({
 		scanJobId: input.scanJob.scanJobId,
 		taskId: input.taskId || undefined,
 		stageName: input.stageName || undefined,
 		provider: driverProvider,
-		...(grokAdapterArgs
-			? { adapterCommand: "grok", adapterArgs: grokAdapterArgs }
-			: {}),
+		...(driverProvider === "opencode"
+				? { adapterCommand: "opencode", adapterArgs: ["acp"] }
+				: {}),
 		cwd: input.cwd,
 		mcpServers: input.mcpServers ?? [],
 		prompt: promptWithOutputSchema,

@@ -24,7 +24,7 @@ const JOB_AGENT_HOME_DIR_NAME = "agent-home";
 const CCUSAGE_TIMEOUT_MS = 30_000;
 const SESSION_RETRY_DELAY_MS = 250;
 
-export type AgentHomeTokenProvider = "claude_code" | "codex" | "grok_build";
+export type AgentHomeTokenProvider = "claude_code" | "codex";
 
 export type AgentHomeTokenUsage = {
 	inputTokens: number;
@@ -48,7 +48,7 @@ export type CcusageRunner = (input: {
 	agentHomePath: string;
 }) => Promise<CcusageRunResult>;
 
-type CcusageCliProvider = "claude" | "codex" | "grok";
+type CcusageCliProvider = "claude" | "codex";
 
 const jobLocks = new Map<string, Promise<unknown>>();
 
@@ -80,11 +80,7 @@ const asRecord = (value: unknown): Record<string, unknown> | null =>
 export const mapAgentHomeTokenProvider = (
 	provider: string | null | undefined,
 ): AgentHomeTokenProvider | null => {
-	if (
-		provider === "claude_code" ||
-		provider === "codex" ||
-		provider === "grok_build"
-	) {
+	if (provider === "claude_code" || provider === "codex") {
 		return provider;
 	}
 	return null;
@@ -94,7 +90,6 @@ const toCcusageCliProvider = (
 	provider: AgentHomeTokenProvider,
 ): CcusageCliProvider => {
 	if (provider === "claude_code") return "claude";
-	if (provider === "grok_build") return "grok";
 	return "codex";
 };
 
@@ -102,13 +97,11 @@ const toTranscriptProvider = (
 	provider: AgentHomeTokenProvider,
 ): NativeAgentTranscriptProvider => {
 	if (provider === "claude_code") return "claude-code";
-	if (provider === "grok_build") return "grok";
 	return "codex";
 };
 
 const providerHomeEnvName = (provider: CcusageCliProvider) => {
 	if (provider === "claude") return "CLAUDE_CONFIG_DIR";
-	if (provider === "grok") return "GROK_HOME";
 	return "CODEX_HOME";
 };
 
@@ -162,7 +155,7 @@ export const resolveCcusageSessionId = async (input: {
 	) {
 		return null;
 	}
-	if (input.provider === "claude_code" || input.provider === "grok_build") {
+	if (input.provider === "claude_code") {
 		return threadId;
 	}
 	const scanJobId =

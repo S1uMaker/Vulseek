@@ -46,7 +46,7 @@ export type AcpMcpServer =
 			headers: McpNameValue[];
 	  };
 
-export type McpAgentProvider = "codex" | "claude_code" | "grok_build";
+export type McpAgentProvider = "codex" | "claude_code" | "opencode";
 
 export type McpServerWriteInput = {
 	name: string;

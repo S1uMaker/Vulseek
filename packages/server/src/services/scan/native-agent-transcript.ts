@@ -1,7 +1,7 @@
 import { readdir } from "node:fs/promises";
 import path from "node:path";
 
-export type NativeAgentTranscriptProvider = "codex" | "claude-code" | "grok";
+export type NativeAgentTranscriptProvider = "codex" | "claude-code" | "opencode";
 
 type FindNativeAgentTranscriptInput = {
 	roots: string[];
@@ -43,9 +43,6 @@ const matchesTranscript = (
 	if (provider === "claude-code") {
 		return name === `${threadId}.jsonl`;
 	}
-	if (provider === "grok") {
-		return false;
-	}
 
 	return (
 		name.startsWith("rollout-") && name.slice(0, -6).endsWith(`-${threadId}`)
@@ -63,22 +60,6 @@ const findInDirectory = async (
 	for (const entry of entries) {
 		const entryPath = path.join(directory, entry.name);
 		if (entry.isDirectory()) {
-			if (provider === "grok" && entry.name === threadId) {
-				const eventsPath = path.join(entryPath, "events.jsonl");
-				const chatPath = path.join(entryPath, "chat_history.jsonl");
-				const events = await readdir(entryPath, { withFileTypes: true }).catch(
-					() => [],
-				);
-				const names = new Set(
-					events.filter((item) => item.isFile()).map((item) => item.name),
-				);
-				if (names.has("chat_history.jsonl")) {
-					return chatPath;
-				}
-				if (names.has("events.jsonl")) {
-					return eventsPath;
-				}
-			}
 			const match = await findInDirectory(entryPath, provider, threadId);
 			if (match) {
 				return match;

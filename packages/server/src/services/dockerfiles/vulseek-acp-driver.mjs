@@ -354,204 +354,10 @@ const hasGoalV1Capability = (initialized) => {
 	);
 };
 
-const hasGrokGoalCommand = (initialized) => {
-	const commands = asRecord(initialized?._meta).availableCommands;
-	if (!Array.isArray(commands)) {
-		return false;
-	}
-	return commands.some((command) => asRecord(command).name === "goal");
-};
+const hasGoalCapability = hasGoalV1Capability;
 
-const hasGoalCapability = (initialized) =>
-	hasGoalV1Capability(initialized) || hasGrokGoalCommand(initialized);
-
-const GROK_ACP_WIRE_LOG_PATH =
-	process.env.VULSEEK_ACP_WIRE_LOG || "/tmp/vulseek-acp-wire.jsonl";
-
-const GROK_SESSION_UPDATE_METHODS = new Set([
-	"session/update",
-	"_x.ai/session/update",
-	"x.ai/session/update",
-	"_x.ai/session_update",
-	"x.ai/session_update",
-	"_x.ai/session_notification",
-	"x.ai/session_notification",
-]);
-
-const ACP_SESSION_UPDATES = new Set([
-	"user_message_chunk",
-	"agent_message_chunk",
-	"agent_thought_chunk",
-	"tool_call",
-	"tool_call_update",
-	"plan",
-	"available_commands_update",
-	"current_mode_update",
-	"config_option_update",
-	"session_info_update",
-	"usage_update",
-]);
-
-const mapGrokGoalStatus = (status) => {
-	if (status === "completed" || status === "complete") {
-		return "complete";
-	}
-	if (status === "active" || status === "blocked") {
-		return status;
-	}
-	if (
-		status === "paused" ||
-		status === "user_paused" ||
-		status === "back_off_paused" ||
-		status === "no_progress_paused" ||
-		status === "infra_paused"
-	) {
-		return "paused";
-	}
-	if (status === "limited" || status === "budget_limited") {
-		return "limited";
-	}
-	return null;
-};
-
-const grokSessionId = (params, update) =>
-	params.sessionId ||
-	params.session_id ||
-	update.sessionId ||
-	update.session_id ||
-	null;
-
-const grokUpdateFromMessage = (message) => {
-	const params = asRecord(message?.params);
-	const nested = asRecord(params.update);
-	if (asString(nested.sessionUpdate)) {
-		return { params, update: nested };
-	}
-	if (asString(params.sessionUpdate)) {
-		return { params, update: params };
-	}
-	return { params, update: nested };
-};
-
-const rewriteAsSessionUpdate = (message, update) => {
-	const { params } = grokUpdateFromMessage(message);
-	const sessionId = grokSessionId(params, asRecord(params.update));
-	const meta = params._meta ?? params.meta;
-	return {
-		jsonrpc: "2.0",
-		method: "session/update",
-		params: {
-			...(sessionId ? { sessionId } : {}),
-			update,
-			...(meta !== undefined ? { _meta: meta } : {}),
-		},
-	};
-};
-
-const rewriteGrokAcpMessage = (message) => {
-	if (!GROK_SESSION_UPDATE_METHODS.has(message?.method)) {
-		return message;
-	}
-	const { update } = grokUpdateFromMessage(message);
-	const type = update.sessionUpdate;
-	if (type === "goal_updated") {
-		const status = mapGrokGoalStatus(update.status);
-		const objective = asString(update.objective).trim();
-		if (!status || !objective) {
-			return message;
-		}
-		return rewriteAsSessionUpdate(message, {
-			sessionUpdate: "session_info_update",
-			_meta: {
-				goal: {
-					objective,
-					status,
-					controlMethod: "_session/goal",
-				},
-			},
-		});
-	}
-	if (type === "turn_completed") {
-		return rewriteAsSessionUpdate(message, {
-			sessionUpdate: "session_info_update",
-			_meta: { turn: { status: "completed" } },
-		});
-	}
-	if (message.method !== "session/update" && ACP_SESSION_UPDATES.has(type)) {
-		return rewriteAsSessionUpdate(message, update);
-	}
-	return message;
-};
-
-const appendGrokAcpWireLog = (entry) => {
-	try {
-		fsSync.appendFileSync(GROK_ACP_WIRE_LOG_PATH, `${JSON.stringify(entry)}\n`);
-	} catch {
-		// Wire logging is diagnostic only; never block ACP.
-	}
-};
-
-const inspectGrokAcpLine = (line) => {
-	try {
-		const message = JSON.parse(line);
-		const { params, update } = grokUpdateFromMessage(message);
-		const rewritten = rewriteGrokAcpMessage(message);
-		bumpAgentAcpIdle();
-		appendGrokAcpWireLog({
-			ts: new Date().toISOString(),
-			jsonrpc: message.jsonrpc ?? null,
-			method: message.method ?? null,
-			id: Object.hasOwn(message, "id") ? message.id : null,
-			sessionId: grokSessionId(params, update),
-			sessionUpdate: update.sessionUpdate || null,
-			status: update.status ?? null,
-			stop_reason: update.stop_reason ?? update.stopReason ?? null,
-			rewrittenMethod: rewritten?.method ?? null,
-			rewrittenSessionUpdate:
-				asRecord(asRecord(rewritten?.params).update).sessionUpdate || null,
-		});
-		return JSON.stringify(rewritten);
-	} catch (error) {
-		appendGrokAcpWireLog({
-			ts: new Date().toISOString(),
-			parseError: String(error?.message || error),
-			prefix: line.slice(0, 180),
-		});
-		return line;
-	}
-};
-
-const createGrokAcpStdoutFilter = () => {
-	let buffer = "";
-	return new Transform({
-		transform(chunk, _encoding, callback) {
-			buffer += chunk.toString("utf8");
-			const lines = buffer.split("\n");
-			buffer = lines.pop() ?? "";
-			const rewritten = [];
-			for (const line of lines) {
-				if (!line.trim()) {
-					continue;
-				}
-				rewritten.push(inspectGrokAcpLine(line));
-			}
-			if (!rewritten.length) {
-				callback();
-				return;
-			}
-			callback(null, `${rewritten.join("\n")}\n`);
-		},
-		flush(callback) {
-			if (!buffer.trim()) {
-				callback();
-				return;
-			}
-			callback(null, `${inspectGrokAcpLine(buffer)}\n`);
-		},
-	});
-};
-
-const isNativeGoalPrompt = (prompt) => /^\s*\/goal(?:\s|$)/i.test(prompt);
+const isNativeGoalPrompt = (prompt) =>
+	/^\s*\/goal(?:\s|$)/i.test(prompt);
 
 const stripGoalPrefix = (prompt) =>
 	prompt.replace(/^\s*\/goal(?:\s+|$)/i, "").trim();
@@ -735,9 +541,7 @@ const run = async () => {
 	);
 	const normalizer = normalizerModule.createAgentEventNormalizer({
 		format:
-			initialInput.provider === "claude" || initialInput.provider === "grok"
-				? "claude-code"
-				: "codex",
+			initialInput.provider === "claude" ? "claude-code" : "codex",
 	});
 	const sessionIdRef = { current: "" };
 	const snapshots = createSnapshotWriter(activeInput, sessionIdRef);
@@ -745,34 +549,27 @@ const run = async () => {
 		initialInput.cwd,
 		...(initialInput.additionalDirectories || []),
 	].filter(Boolean);
-	const defaultGrokArgs = [
-		"agent",
-		"--always-approve",
-		"--no-leader",
-		...(initialInput.model ? ["--model", String(initialInput.model)] : []),
-		...(initialInput.thinkingLevel
-			? ["--reasoning-effort", String(initialInput.thinkingLevel)]
-			: []),
-		"stdio",
-	];
 	const command =
 		initialInput.adapterCommand ||
 		(initialInput.provider === "claude"
 			? "claude-agent-acp"
-			: initialInput.provider === "grok"
-				? "grok"
+			: initialInput.provider === "opencode"
+				? "opencode"
 				: "codex-acp");
 	const adapterArgs =
 		initialInput.adapterArgs ||
-		(initialInput.provider === "grok" && !initialInput.adapterCommand
-			? defaultGrokArgs
+		(initialInput.provider === "opencode" && !initialInput.adapterCommand
+			? ["acp"]
 			: []);
 	const adapterHomeEnv = initialInput.agentHomePathInContainer
 		? initialInput.provider === "claude"
 			? { CLAUDE_CONFIG_DIR: initialInput.agentHomePathInContainer }
-			: initialInput.provider === "grok"
-				? { GROK_HOME: initialInput.agentHomePathInContainer }
-				: { CODEX_HOME: initialInput.agentHomePathInContainer }
+			: initialInput.provider === "opencode"
+					? {
+							XDG_CONFIG_HOME: `${initialInput.agentHomePathInContainer}/.config`,
+							XDG_DATA_HOME: `${initialInput.agentHomePathInContainer}/.local/share`,
+						}
+					: { CODEX_HOME: initialInput.agentHomePathInContainer }
 		: {};
 	const adapterEnvironment = {
 		...process.env,
@@ -828,7 +625,7 @@ const run = async () => {
 
 	const stream = acp.ndJsonStream(
 		Writable.toWeb(child.stdin),
-		Readable.toWeb(child.stdout.pipe(createGrokAcpStdoutFilter())),
+		Readable.toWeb(child.stdout.pipe(createAcpStdoutFilter())),
 	);
 	const client = acp
 		.client({ name: "vulseek-acp-driver", version: VULSEEK_ACP_DRIVER_VERSION })
@@ -986,7 +783,6 @@ const run = async () => {
 				kind: "prompt",
 				label: "Starting",
 			});
-			let grokFollowUp = null;
 			const idleTimeoutMs = Number(
 				taskInput.promptTimeoutMs || PROMPT_TIMEOUT_MS,
 			);
@@ -1033,19 +829,6 @@ const run = async () => {
 					source: "driver",
 					message: `runtime_notify messageCount=${asRecord(notify).messageCount} provider=${taskInput.provider || "codex"}`,
 				});
-				if (taskInput.provider === "grok") {
-					if (promptActive) {
-						await cancel();
-						return { followUp: text };
-					}
-					promptActive = true;
-					try {
-						await sendPrompt(text, idleTimeoutMs);
-					} finally {
-						promptActive = false;
-					}
-					return {};
-				}
 				if (!sessionIdRef.current) return {};
 				try {
 					const result = await ctx.request(SESSION_STEERING_METHOD, {
@@ -1076,7 +859,6 @@ const run = async () => {
 						for (const notify of notifies) {
 							if (stopped || !notifyWatchActive) break;
 							const applied = await applyRuntimeNotify(notify);
-							if (applied.followUp) grokFollowUp = applied.followUp;
 						}
 						await sleep(50);
 					}
@@ -1091,18 +873,9 @@ const run = async () => {
 			const requestPrompt = async (promptTextOrParts, timeoutMs) => {
 				let nextPrompt = promptTextOrParts;
 				while (!stopRequested) {
-					grokFollowUp = null;
 					promptActive = true;
 					try {
 						const response = await sendPrompt(nextPrompt, timeoutMs);
-						if (
-							taskInput.provider === "grok" &&
-							grokFollowUp &&
-							response.stopReason === "cancelled"
-						) {
-							nextPrompt = grokFollowUp;
-							continue;
-						}
 						return response;
 					} catch (error) {
 						await snapshots.immediate("error", {
@@ -1173,16 +946,6 @@ const run = async () => {
 					response = await requestPrompt(resolvedGoal.parts, idleTimeoutMs);
 					if (goalCompletion && response.stopReason !== "cancelled") {
 						try {
-							while (
-								!goalCompletion.completed &&
-								!stopRequested &&
-								taskInput.provider === "grok" &&
-								grokFollowUp
-							) {
-								const text = grokFollowUp;
-								grokFollowUp = null;
-								response = await requestPrompt(text, idleTimeoutMs);
-							}
 							if (!goalCompletion.completed) {
 								await withTimeout(
 									goalCompletion.promise,

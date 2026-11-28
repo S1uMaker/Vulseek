@@ -3,13 +3,13 @@ import {
 	buildAgentTaskRuntime,
 	findAgentTaskRuntimeByTaskId,
 } from "./live-session";
-import { listTaskSessionRuntimeMetadataByThreadRepo } from "./persistence/task.repo";
-import { findStageLaneRuntimeByTaskIdRepo } from "./persistence/stage-lane-runtime.repo";
 import {
 	buildNativeAgentTranscriptRoots,
 	findNativeAgentTranscript,
 	type NativeAgentTranscriptProvider,
 } from "./native-agent-transcript";
+import { findStageLaneRuntimeByTaskIdRepo } from "./persistence/stage-lane-runtime.repo";
+import { listTaskSessionRuntimeMetadataByThreadRepo } from "./persistence/task.repo";
 
 export type AgentStreamRuntime = {
 	runtime: AgentTaskRuntime;
@@ -36,8 +36,8 @@ export const findAgentStreamRuntimeByTaskId = async (
 	const provider: NativeAgentTranscriptProvider =
 		runtime.provider === "claude"
 			? "claude-code"
-			: runtime.provider === "grok"
-				? "grok"
+			: runtime.provider === "opencode"
+				? "opencode"
 				: "codex";
 	const transcriptPath = await findNativeAgentTranscript({
 		roots,

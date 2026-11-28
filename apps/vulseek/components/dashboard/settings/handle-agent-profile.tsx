@@ -39,7 +39,7 @@ import { api } from "@/utils/api";
 const Schema = z
 	.object({
 		name: z.string().min(1, { message: "Name is required" }),
-		provider: z.enum(["codex", "claude_code", "grok_build"]),
+		provider: z.enum(["codex", "claude_code", "opencode"]),
 		authMode: z.enum(["api_key", "host_home"]),
 		homePath: z.string(),
 		baseUrl: z.string().url({ message: "Please enter a valid URL" }),
@@ -102,10 +102,9 @@ const applyProviderDefaults = (
 		form.setValue("model", "claude-sonnet-4-5");
 		return;
 	}
-	if (provider === "grok_build") {
-		form.setValue("baseUrl", "https://api.x.ai/v1");
-		form.setValue("model", "grok-4.6");
-		form.setValue("thinkingLevel", "high");
+	if (provider === "opencode") {
+		form.setValue("baseUrl", "https://opencode.ai/zen/go/v1");
+		form.setValue("thinkingLevelEnabled", false);
 		return;
 	}
 	form.setValue("baseUrl", "https://api.openai.com/v1");
@@ -326,7 +325,7 @@ export const HandleAgentProfile = ({
 										<SelectContent>
 											<SelectItem value="codex">Codex</SelectItem>
 											<SelectItem value="claude_code">Claude Code</SelectItem>
-											<SelectItem value="grok_build">Grok Build</SelectItem>
+											<SelectItem value="opencode">OpenCode</SelectItem>
 										</SelectContent>
 									</Select>
 									<FormMessage />
@@ -342,9 +341,9 @@ export const HandleAgentProfile = ({
 									<FormLabel>
 										{provider === "claude_code"
 											? "Claude Auth"
-											: provider === "grok_build"
-												? "Grok Auth"
-												: "Codex Auth"}
+												: provider === "opencode"
+													? "OpenCode Auth"
+													: "Codex Auth"}
 									</FormLabel>
 									<Select onValueChange={field.onChange} value={field.value}>
 										<FormControl>
@@ -375,18 +374,18 @@ export const HandleAgentProfile = ({
 										<FormLabel>
 											{provider === "claude_code"
 												? "Claude Home Path"
-												: provider === "grok_build"
-													? "Grok Home Path"
-													: "Codex Home Path"}
+													: provider === "opencode"
+														? "OpenCode Home Path"
+														: "Codex Home Path"}
 										</FormLabel>
 										<FormControl>
 											<Input
 												placeholder={
 													provider === "claude_code"
 														? "/home/user"
-														: provider === "grok_build"
-															? "/home/user/.grok"
-															: "/home/user/.codex"
+															: provider === "opencode"
+																? "/home/user"
+																: "/home/user/.codex"
 												}
 												{...field}
 											/>
@@ -394,9 +393,9 @@ export const HandleAgentProfile = ({
 										<FormDescription>
 											{provider === "claude_code"
 												? "Absolute host user home path containing settings.json."
-												: provider === "grok_build"
-													? "Absolute Grok home path containing config.toml and auth.json."
-													: "Absolute Codex home path containing auth.json."}
+													: provider === "opencode"
+														? "Absolute home path containing .config/opencode and .local/share/opencode."
+														: "Absolute Codex home path containing auth.json."}
 										</FormDescription>
 										<FormMessage />
 									</FormItem>
@@ -414,10 +413,10 @@ export const HandleAgentProfile = ({
 										<FormControl>
 											<Input
 												placeholder={
-													provider === "grok_build"
-														? "https://api.x.ai/v1"
-														: provider === "claude_code"
-															? "https://api.anthropic.com"
+													provider === "claude_code"
+														? "https://api.anthropic.com"
+														: provider === "opencode"
+															? "https://opencode.ai/zen/go/v1"
 															: "https://api.openai.com/v1"
 												}
 												{...field}
@@ -440,14 +439,16 @@ export const HandleAgentProfile = ({
 									<FormItem>
 										<FormLabel>API Key</FormLabel>
 										<FormControl>
-											<Input
-												type="password"
-												placeholder={
-													provider === "grok_build" ? "xai-..." : "sk-..."
-												}
-												autoComplete="one-time-code"
-												{...field}
-											/>
+										<Input
+											type="password"
+											placeholder={
+													provider === "opencode"
+														? "Zen / provider API key"
+														: "sk-..."
+											}
+											autoComplete="one-time-code"
+											{...field}
+										/>
 										</FormControl>
 										<FormMessage />
 									</FormItem>
@@ -467,12 +468,14 @@ export const HandleAgentProfile = ({
 								<FormItem>
 									<FormLabel>Model</FormLabel>
 									<FormControl>
-										<Input
-											placeholder={
-												provider === "grok_build" ? "grok-4.6" : "gpt-5.4"
-											}
-											{...field}
-										/>
+									<Input
+										placeholder={
+												provider === "opencode"
+													? "glm-5.3"
+													: "gpt-5.4"
+										}
+										{...field}
+									/>
 									</FormControl>
 									<FormDescription>
 										The model name used by the selected agent runtime
