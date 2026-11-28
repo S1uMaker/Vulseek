@@ -1,0 +1,59 @@
+# Server deployment: docker compose -f deploy/docker-compose.yml up -d --build
+#
+# Prepare deploy/.env first (see deploy/.env.example). Database migrations run
+# automatically at startup. The agent CLI tools image is built separately from
+# the UI ("Build tools image") after the first launch.
+
+services:
+  postgres:
+    image: postgres:16
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: vulseek
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      POSTGRES_DB: vulseek
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U vulseek"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    # No public ports: the database is reachable only inside the compose network.
+
+  redis:
+    image: redis:7
+    restart: unless-stopped
+    volumes:
+      - redis-data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  app:
+    image: vulseek-app:latest
+    build:
+      context: ..
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    ports:
+      - "3000:3000"
+    env_file:
+      - .env
+    volumes:
+      # The app creates scanning agent containers through the host docker.
+      - /var/run/docker.sock:/var/run/docker.sock
+      # Scan artifacts directory: the same host path is shared between the app
+      # container and the agent containers.
+      - ${VULSEEK_DATA_DIR:-/srv/vulseek-data}:/srv/vulseek-data
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+
+volumes:
+  postgres-data:
+  redis-data:

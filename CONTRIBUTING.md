@@ -100,7 +100,7 @@ pnpm run vulseek:build
 
 Release images are built by GitHub Actions and published to GitHub Container Registry as `ghcr.io/fuzzing-peach/vulseek:latest`. The workflow runs only for `v*` tag pushes and uses the built-in `GITHUB_TOKEN` with `packages: write` permission, so no Docker Hub credentials are required.
 
-For local development, start the dependency services and run the app on the host (see [DEVELOPMENT.md](DEVELOPMENT.md)):
+For local development, start the dependency services and run the app on the host :
 
 ```bash
 ./dev.sh start          # postgres / redis / traefik

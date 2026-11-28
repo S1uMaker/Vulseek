@@ -31,7 +31,7 @@ Run the published release image locally (`run.sh` manages the `vulseek-*-release
 ./run.sh start
 ```
 
-To set up a development environment from source, see the [Contributing Guide](CONTRIBUTING.md) and [DEVELOPMENT.md](DEVELOPMENT.md).
+To set up a development environment from source, see the [Contributing Guide](CONTRIBUTING.md).
 
 ## 🤝 Contributing
 
