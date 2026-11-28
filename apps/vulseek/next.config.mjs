@@ -6,6 +6,8 @@
 /** @type {import("next").NextConfig} */
 const nextConfig = {
 	reactStrictMode: true,
+	// Hide the Next.js dev-tools badge (bottom-left "N") in dev builds.
+	devIndicators: false,
 	typescript: {
 		ignoreBuildErrors: true,
 	},

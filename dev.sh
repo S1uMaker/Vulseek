@@ -104,7 +104,7 @@ port_ok() {
 	timeout 1 bash -c "</dev/tcp/127.0.0.1/$1" 2>/dev/null
 }
 
-cmd_start() {
+ensure_deps() {
 	start_one "$PG_SERVICE" create_postgres
 	start_one "$REDIS_SERVICE" create_redis
 	if docker inspect "$TRAEFIK_CONTAINER" >/dev/null 2>&1; then
@@ -127,13 +127,16 @@ cmd_start() {
 			echo -e "${RED}⚠️  $name not healthy within 60s; logs: docker service logs $name${NC}"
 		fi
 	done
+}
 
+cmd_start() {
+	ensure_deps
 	echo ""
 	echo -e "${GREEN}🚀 Dependencies ready. Start the app:${NC} ./dev.sh up"
 }
 
 cmd_up() {
-	cmd_start
+	ensure_deps
 	if port_ok 3000; then
 		echo -e "${RED}❌ Port 3000 is already in use — a stale dev server?${NC}"
 		echo -e "${YELLOW}   Run: pkill -f \"server/server.ts\"  then retry ./dev.sh up${NC}"
