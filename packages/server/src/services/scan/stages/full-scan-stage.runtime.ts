@@ -506,7 +506,7 @@ export const createStageContext = <TBase extends PipelineContext>(input: {
 		await resolveScanContextMount(input.base);
 		// The stage dir is written by THIS process (stdout/stdin/bootstrap logs),
 		// so it must resolve through the app-visible root: /scan-context when the
-		// server itself runs inside dev.sh, the host dir on bare `pnpm vulseek:dev`.
+		// server runs inside a container, the host dir on bare `pnpm vulseek:dev`.
 		const defaultStageDirPath = path.join(
 			await resolveAppProfileDir(input.base),
 			"jobs",

@@ -2361,7 +2361,7 @@ const resolveScanExecutionContext = async (
 		const configuredHostRoot = resolveConfiguredScanContextHostPath();
 		if (!configuredHostRoot) {
 			throw new Error(
-				"Scan context host path is not configured. Restart vulseek-dev from dev.sh so /scan-context is mounted.",
+				"Scan context host path is not configured. Set VULSEEK_SCAN_CONTEXT_HOST_PATH in apps/vulseek/.env and restart the dev server (see .env.example).",
 			);
 		}
 		const target = {
@@ -2421,7 +2421,7 @@ const resolveScanExecutionContext = async (
 	const configuredHostRoot = resolveConfiguredScanContextHostPath();
 	if (!configuredHostRoot) {
 		throw new Error(
-			"Scan context host path is not configured. Restart vulseek-dev from dev.sh so /scan-context is mounted.",
+			"Scan context host path is not configured. Set VULSEEK_SCAN_CONTEXT_HOST_PATH in apps/vulseek/.env and restart the dev server (see .env.example).",
 		);
 	}
 
@@ -6190,7 +6190,7 @@ export const startCandidateReviewContainer = async (input: {
 		throw new TRPCError({
 			code: "BAD_REQUEST",
 			message:
-				"Scan context host path is not configured. Restart vulseek-dev from dev.sh.",
+				"Scan context host path is not configured. Set VULSEEK_SCAN_CONTEXT_HOST_PATH in apps/vulseek/.env and restart the dev server (see .env.example).",
 		});
 	}
 

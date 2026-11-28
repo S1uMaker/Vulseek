@@ -83,30 +83,32 @@ pnpm vitest __test__/compose/                     # Watch mode for a directory
 
 > Known environment limitation: `.tsx` component tests fail with `ERR_REQUIRE_ESM` in this setup (jsdom import chain on Node 20.16). Pre-existing and environmental — don't chase them; the scan contract tests under `packages/server/src/services/scan/` are the reliable suite.
 
-### Docker Swarm dev environment (`dev.sh`)
+### Dependency services (`dev.sh`)
 
-An alternative dev workflow runs the whole stack (Vulseek, Postgres, Redis, Traefik) as Docker Swarm services, matching production orchestration more closely than the bare `pnpm run vulseek:dev` flow above:
+The app itself always runs on the host via `pnpm run vulseek:dev`; only the dependencies (PostgreSQL, Redis, Traefik) are Docker Swarm services. `./dev.sh` manages exactly those — nothing here occupies port 3000:
 
 ```bash
-./dev.sh init             # Initialize Docker Swarm (first time only)
-./dev.sh build             # Build the dev image
-./dev.sh start              # Deploy services
-./dev.sh status             # Show service status/URLs
-./dev.sh logs vulseek       # Tail a service's logs
-./dev.sh shell               # Shell into the main container (or `./dev.sh shell postgres`)
-./dev.sh update vulseek      # Redeploy after code changes
-./dev.sh db:migrate | db:seed | db:studio
-./dev.sh test | lint | format
-./dev.sh stop                # Tear down
+./dev.sh up       # dependencies + the app in the foreground (Ctrl+C stops
+                  # the app; './dev.sh stop' afterwards closes dependencies)
+./dev.sh start    # dependencies only (scale=1 when the service definition
+                  # exists, create it otherwise); waits for healthy and
+                  # verifies host ports
+./dev.sh stop     # scale=0 + stop traefik (service definitions and data
+                  # volumes are kept)
+./dev.sh status   # services / containers / host ports / dev server
 ```
 
-`run.sh` is the equivalent manager for the released GHCR image (`vulseek-*-release` services). Development defaults the scan sandbox host mount to `./vulseek-data-dev`; release uses `./vulseek-data-release`. Override either with `VULSEEK_SCAN_CONTEXT_HOST_PATH`.
+The script never runs `docker service rm`, so data survives stop/start cycles.
+
+`run.sh` is the separate manager for the released GHCR image (`vulseek-*-release` services, ports 33000/35432/36379). Development scan artifacts live under `./vulseek-data-dev`; release uses `./vulseek-data-release`. Override with `VULSEEK_SCAN_CONTEXT_HOST_PATH`.
 
 ### Bare-metal dev on this machine (WSL2 + Docker Desktop)
 
-The operative workflow here is **not** `dev.sh`: `pnpm vulseek:dev` runs against standalone Docker services named `vulseek-postgres`, `vulseek-redis` (swarm services under legacy names that do NOT match the `*-dev` variables in dev.sh) and a standalone `vulseek-traefik` container. Therefore `./dev.sh stop` cannot remove the legacy-named services and `./dev.sh start` would deploy a parallel stack — manage them with `docker service` / `docker` directly. Real connection strings live in `apps/vulseek/.env` (gitignored); a scan run additionally requires `VULSEEK_SCAN_CONTEXT_HOST_PATH`, `VULSEEK_RUNTIME_API_SECRET` and `VULSEEK_RUNTIME_API_URL` (see `.env.example`).
+Real connection strings live in `apps/vulseek/.env` (gitignored): postgres `localhost:25432`, redis `localhost:26379`. A scan run additionally requires `VULSEEK_SCAN_CONTEXT_HOST_PATH`, `VULSEEK_RUNTIME_API_SECRET` and `VULSEEK_RUNTIME_API_URL` (see `.env.example`).
 
 Windows Hyper-V dynamic port exclusions shift across reboots and can swallow fixed ports — postgres 5432 → 25432 and redis 6379 → 26379 both happened on this host. If a port refuses connections from the host while its container is healthy, check `netsh.exe interface ipv4 show excludedportrange protocol=tcp` and republish on a port outside the excluded ranges.
+
+After a machine reboot the swarm services come back on their own (desired state), and traefik has a restart policy — usually only the dev server needs starting.
 
 ## Architecture
 
