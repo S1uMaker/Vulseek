@@ -57,6 +57,7 @@ import {
 	listActiveTasksByScanJobAndStageRepo,
 	listActiveTasksByScanJobIdRepo,
 	listPendingTaskQueueMetadataByScanJobIdRepo,
+	listTasksByScanJobAndStageRepo,
 	listTasksByScanJobIdRepo,
 	type PendingTaskQueueMetadata,
 	transitionTaskStatusResultRepo,
@@ -71,6 +72,10 @@ import {
 	reconstructTaskInputFromSource,
 	reconstructTaskLaunchInput,
 } from "../runtime/reconstruct-task-input";
+import {
+	collectDispatchedCandidateClusters,
+	isDuplicateCandidateCluster,
+} from "./candidate-cluster-dedup";
 import { createTaskIdForSource } from "../task-id";
 import { stampResearchFindingsMessageIdRepo } from "../persistence/research-finding.repo";
 import {
@@ -3597,6 +3602,35 @@ const materializeOutputQueueExecution = async <
 	}).catch(() => null);
 	if (nextInput == null) {
 		return { action: "wait" };
+	}
+	if (edge.to.id === "analyze-finding") {
+		// Sibling scan-target lenses report the same root cause on the same
+		// lines; only the first copy of each cluster runs the analysis chain.
+		// Must happen here — AFTER the index-faithful reconstruction of this
+		// item (a transformOutput filter would shift enqueue indexes and
+		// dispatch the wrong candidates) and BEFORE task creation, so copies
+		// never consume analyze tasks. Copies stay in the candidates list
+		// (synced without an analysisTaskId).
+		const analyzeTasks = await listTasksByScanJobAndStageRepo({
+			scanJobId: runtime.ctx.scanJobId,
+			stageName: "analyze-finding",
+		});
+		const dispatchedClusters = collectDispatchedCandidateClusters(
+			await Promise.all(
+				analyzeTasks.map(async (task) => ({
+					input: await reconstructTaskInput(task).catch(() => null),
+				})),
+			),
+		);
+		if (isDuplicateCandidateCluster(nextInput, dispatchedClusters)) {
+			logPipelineEvent("downstream.duplicate_candidate_consumed", {
+				scanJobId: runtime.ctx.scanJobId,
+				edgeName: job.edgeName,
+				messageId: job.messageId,
+				itemIndex: job.itemIndex,
+			});
+			return { action: "consumed" };
+		}
 	}
 	const taskIds = await edge.createTasks({
 		ctx: runtime.ctx,
