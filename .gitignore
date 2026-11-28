@@ -81,3 +81,6 @@ tmp/ppl-visual-full.png
 
 # Python bytecode caches (scan runtime skills)
 __pycache__/
+
+# Local agent handoff notes (machine-specific, never push)
+HANDOFF.md
