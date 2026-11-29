@@ -29,7 +29,7 @@ import {
 export type TaskAgentProfileSnapshot = {
 	agentProfileId: string | null;
 	name: string | null;
-	provider: "codex" | "claude_code" | "opencode" | null;
+	provider: "codex" | "claude_code" | "opencode" | "pi" | null;
 	authMode: "api_key" | "host_home" | null;
 	homePath: string | null;
 	baseUrl: string | null;
@@ -851,9 +851,7 @@ export const scanLedgerEntries = pgTable(
 		functionName: text("functionName").notNull(),
 		line: integer("line").notNull(),
 		endLine: integer("endLine"),
-		state: scanLedgerFunctionStateEnum("state")
-			.notNull()
-			.default("discovered"),
+		state: scanLedgerFunctionStateEnum("state").notNull().default("discovered"),
 		primitives: jsonb("primitives")
 			.$type<import("./ledger-json").LedgerPrimitive[]>()
 			.notNull()
@@ -886,9 +884,10 @@ export const scanLedgerEntries = pgTable(
 		functionStateIndex: index("scan_ledger_entries_function_state_idx").on(
 			table.state,
 		),
-		applicationSnapshotIndex: index(
-			"scan_ledger_entries_app_snapshot_idx",
-		).on(table.applicationId, table.snapshotId),
+		applicationSnapshotIndex: index("scan_ledger_entries_app_snapshot_idx").on(
+			table.applicationId,
+			table.snapshotId,
+		),
 	}),
 );
 

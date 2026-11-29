@@ -1,6 +1,6 @@
+import { createHash } from "node:crypto";
 import { promises as fs } from "node:fs";
 import path from "node:path";
-import { createHash } from "node:crypto";
 import { nanoid } from "nanoid";
 import { execFileAsync } from "../../utils/process/execAsync";
 
@@ -10,6 +10,7 @@ export type CheckoutToolsDefinitionInputs = {
 	dockerfile: string;
 	codexAcpPatch: string;
 	acpDriver: string;
+	piAcpAdapter: string;
 	agentEvents: string;
 };
 
@@ -25,6 +26,7 @@ export type CheckoutToolsAssets = CheckoutToolsDefinition & {
 	dockerfile: string;
 	codexAcpPatchPath: string;
 	acpDriverPath: string;
+	piAcpAdapterPath: string;
 	agentEventsPath: string;
 };
 
@@ -35,15 +37,45 @@ export type CheckoutToolsImageMetadata = CheckoutToolsDefinition & {
 
 const resolveAssetPath = async (fileName: string) => {
 	const candidates = [
-		path.resolve(process.cwd(), "packages/server/src/services/dockerfiles", fileName),
-		path.resolve(process.cwd(), "packages/server/dist/services/dockerfiles", fileName),
-		path.resolve(process.cwd(), "../../packages/server/src/services/dockerfiles", fileName),
-		path.resolve(process.cwd(), "../../packages/server/dist/services/dockerfiles", fileName),
+		path.resolve(
+			process.cwd(),
+			"packages/server/src/services/dockerfiles",
+			fileName,
+		),
+		path.resolve(
+			process.cwd(),
+			"packages/server/dist/services/dockerfiles",
+			fileName,
+		),
+		path.resolve(
+			process.cwd(),
+			"../../packages/server/src/services/dockerfiles",
+			fileName,
+		),
+		path.resolve(
+			process.cwd(),
+			"../../packages/server/dist/services/dockerfiles",
+			fileName,
+		),
 		path.join("/app/packages/server/src/services/dockerfiles", fileName),
-		path.resolve(process.cwd(), "node_modules/@vulseek/server/src/services/dockerfiles", fileName),
-		path.resolve(process.cwd(), "node_modules/@vulseek/server/dist/services/dockerfiles", fileName),
-		path.join("/app/node_modules/@vulseek/server/src/services/dockerfiles", fileName),
-		path.join("/app/node_modules/@vulseek/server/dist/services/dockerfiles", fileName),
+		path.resolve(
+			process.cwd(),
+			"node_modules/@vulseek/server/src/services/dockerfiles",
+			fileName,
+		),
+		path.resolve(
+			process.cwd(),
+			"node_modules/@vulseek/server/dist/services/dockerfiles",
+			fileName,
+		),
+		path.join(
+			"/app/node_modules/@vulseek/server/src/services/dockerfiles",
+			fileName,
+		),
+		path.join(
+			"/app/node_modules/@vulseek/server/dist/services/dockerfiles",
+			fileName,
+		),
 	];
 	for (const candidate of candidates) {
 		try {
@@ -56,8 +88,14 @@ const resolveAssetPath = async (fileName: string) => {
 const resolveAgentEventsPath = async () => {
 	const candidates = [
 		path.resolve(process.cwd(), "vendor/claude-replay/src/agent-events.mjs"),
-		path.resolve(process.cwd(), "../../vendor/claude-replay/src/agent-events.mjs"),
-		path.resolve(process.cwd(), "node_modules/claude-replay/src/agent-events.mjs"),
+		path.resolve(
+			process.cwd(),
+			"../../vendor/claude-replay/src/agent-events.mjs",
+		),
+		path.resolve(
+			process.cwd(),
+			"node_modules/claude-replay/src/agent-events.mjs",
+		),
 		"/app/vendor/claude-replay/src/agent-events.mjs",
 		"/app/node_modules/claude-replay/src/agent-events.mjs",
 	];
@@ -69,37 +107,48 @@ const resolveAgentEventsPath = async () => {
 	throw new Error("Unable to locate claude-replay agent-events.mjs");
 };
 
-export const resolveCheckoutToolsDefinition = async (): Promise<CheckoutToolsAssets> => {
-	const [dockerfilePath, codexAcpPatchPath, acpDriverPath, agentEventsPath] =
-		await Promise.all([
+export const resolveCheckoutToolsDefinition =
+	async (): Promise<CheckoutToolsAssets> => {
+		const [
+			dockerfilePath,
+			codexAcpPatchPath,
+			acpDriverPath,
+			piAcpAdapterPath,
+			agentEventsPath,
+		] = await Promise.all([
 			resolveAssetPath("Dockerfile.scan-tools"),
 			resolveAssetPath("codex-acp-fork-1.3.0.patch"),
 			resolveAssetPath("vulseek-acp-driver.mjs"),
+			resolveAssetPath("vulseek-pi-acp.mjs"),
 			resolveAgentEventsPath(),
 		]);
-	const [dockerfile, codexAcpPatch, acpDriver, agentEvents] = await Promise.all([
-		fs.readFile(dockerfilePath, "utf8"),
-		fs.readFile(codexAcpPatchPath, "utf8"),
-		fs.readFile(acpDriverPath, "utf8"),
-		fs.readFile(agentEventsPath, "utf8"),
-	]);
-	const version = computeCheckoutToolsVersion({
-		dockerfile,
-		codexAcpPatch,
-		acpDriver,
-		agentEvents,
-	});
-	const variant = resolveCheckoutToolsImageVariant();
-	return {
-		version,
-		variant,
-		imageTag: buildCheckoutToolsImageTag(version, variant),
-		dockerfile,
-		codexAcpPatchPath,
-		acpDriverPath,
-		agentEventsPath,
+		const [dockerfile, codexAcpPatch, acpDriver, piAcpAdapter, agentEvents] =
+			await Promise.all([
+				fs.readFile(dockerfilePath, "utf8"),
+				fs.readFile(codexAcpPatchPath, "utf8"),
+				fs.readFile(acpDriverPath, "utf8"),
+				fs.readFile(piAcpAdapterPath, "utf8"),
+				fs.readFile(agentEventsPath, "utf8"),
+			]);
+		const version = computeCheckoutToolsVersion({
+			dockerfile,
+			codexAcpPatch,
+			acpDriver,
+			piAcpAdapter,
+			agentEvents,
+		});
+		const variant = resolveCheckoutToolsImageVariant();
+		return {
+			version,
+			variant,
+			imageTag: buildCheckoutToolsImageTag(version, variant),
+			dockerfile,
+			codexAcpPatchPath,
+			acpDriverPath,
+			piAcpAdapterPath,
+			agentEventsPath,
+		};
 	};
-};
 
 export const inspectCheckoutToolsImage = async (
 	definition: CheckoutToolsDefinition,
@@ -149,7 +198,11 @@ export const inspectRequiredToolsImageReference = async (input: {
 	imageId: string;
 }) => {
 	try {
-		const { stdout } = await execFileAsync("docker", ["image", "inspect", input.imageTag]);
+		const { stdout } = await execFileAsync("docker", [
+			"image",
+			"inspect",
+			input.imageTag,
+		]);
 		const image = (JSON.parse(stdout) as Array<{ Id?: string }>)[0];
 		return image?.Id === input.imageId;
 	} catch {

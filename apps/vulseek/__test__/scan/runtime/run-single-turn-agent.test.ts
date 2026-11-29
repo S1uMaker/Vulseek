@@ -6,10 +6,12 @@ import {
 	buildJobAgentHomePathInContainer,
 	buildJobAgentHomePathOnHost,
 	buildOpenCodeConfigJson,
+	buildPiModelsJson,
 	buildResearchContainerEnvPairs,
 	buildStructuredOutputPromptSuffix,
 	mapClaudeReasoningEffort,
 	mapClaudeSettingsEffort,
+	mapPiThinkingLevel,
 	remapScanContextAppPathToHost,
 	requireResearchDatabaseContext,
 } from "../../../../../packages/server/src/services/scan/runtime/run-single-turn-agent";
@@ -193,6 +195,34 @@ describe("buildOpenCodeConfigJson", () => {
 			"@opencode/ai/providers/openai-compatible",
 		);
 		expect(JSON.stringify(config)).not.toContain("sk-");
+	});
+});
+
+describe("buildPiModelsJson & mapPiThinkingLevel", () => {
+	test("writes an openai-completions provider referencing VULSEEK_PROVIDER_API_KEY", () => {
+		const config = JSON.parse(
+			buildPiModelsJson({
+				...codexProfile("api_key"),
+				provider: "pi",
+				baseUrl: "https://api.example.com/v1",
+				model: "gpt-5.4",
+				apiKey: "sk-secret-value",
+			}),
+		);
+		expect(config.providers.vulseek.api).toBe("openai-completions");
+		expect(config.providers.vulseek.baseUrl).toBe("https://api.example.com/v1");
+		expect(config.providers.vulseek.apiKey).toBe("$VULSEEK_PROVIDER_API_KEY");
+		expect(config.providers.vulseek.authHeader).toBe(true);
+		expect(config.providers.vulseek.models).toHaveLength(1);
+		expect(config.providers.vulseek.models[0]?.id).toBe("gpt-5.4");
+		expect(JSON.stringify(config)).not.toContain("sk-secret-value");
+	});
+
+	test("maps thinking levels and disables thinking when toggle is off", () => {
+		expect(mapPiThinkingLevel("medium", true)).toBe("medium");
+		expect(mapPiThinkingLevel("extra-high", true)).toBe("xhigh");
+		expect(mapPiThinkingLevel("high", false)).toBe("off");
+		expect(mapPiThinkingLevel("", true)).toBe("medium");
 	});
 });
 

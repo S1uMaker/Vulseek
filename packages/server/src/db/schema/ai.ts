@@ -15,6 +15,7 @@ export const agentProvider = pgEnum("agentProvider", [
 	"codex",
 	"claude_code",
 	"opencode",
+	"pi",
 ]);
 
 export const ai = pgTable("ai", {
@@ -104,7 +105,7 @@ export const apiUpdateAi = createSchema
 
 const createAgentProfileSchema = createInsertSchema(agentProfiles, {
 	name: z.string().min(1, { message: "Name is required" }),
-	provider: z.enum(["codex", "claude_code", "opencode"]),
+	provider: z.enum(["codex", "claude_code", "opencode", "pi"]),
 	authMode: z.enum(["api_key", "host_home"]).default("api_key"),
 	homePath: z.string().optional().default(""),
 	baseUrl: z.string().url({ message: "Please enter a valid URL" }),

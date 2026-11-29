@@ -39,7 +39,7 @@ import { api } from "@/utils/api";
 const Schema = z
 	.object({
 		name: z.string().min(1, { message: "Name is required" }),
-		provider: z.enum(["codex", "claude_code", "opencode"]),
+		provider: z.enum(["codex", "claude_code", "opencode", "pi"]),
 		authMode: z.enum(["api_key", "host_home"]),
 		homePath: z.string(),
 		baseUrl: z.string().url({ message: "Please enter a valid URL" }),
@@ -105,6 +105,11 @@ const applyProviderDefaults = (
 	if (provider === "opencode") {
 		form.setValue("baseUrl", "https://opencode.ai/zen/go/v1");
 		form.setValue("thinkingLevelEnabled", false);
+		return;
+	}
+	if (provider === "pi") {
+		form.setValue("baseUrl", "https://api.openai.com/v1");
+		form.setValue("thinkingLevelEnabled", true);
 		return;
 	}
 	form.setValue("baseUrl", "https://api.openai.com/v1");
@@ -326,6 +331,7 @@ export const HandleAgentProfile = ({
 											<SelectItem value="codex">Codex</SelectItem>
 											<SelectItem value="claude_code">Claude Code</SelectItem>
 											<SelectItem value="opencode">OpenCode</SelectItem>
+											<SelectItem value="pi">Pi</SelectItem>
 										</SelectContent>
 									</Select>
 									<FormMessage />
@@ -341,8 +347,10 @@ export const HandleAgentProfile = ({
 									<FormLabel>
 										{provider === "claude_code"
 											? "Claude Auth"
-												: provider === "opencode"
-													? "OpenCode Auth"
+											: provider === "opencode"
+												? "OpenCode Auth"
+												: provider === "pi"
+													? "Pi Auth"
 													: "Codex Auth"}
 									</FormLabel>
 									<Select onValueChange={field.onChange} value={field.value}>
@@ -374,8 +382,10 @@ export const HandleAgentProfile = ({
 										<FormLabel>
 											{provider === "claude_code"
 												? "Claude Home Path"
-													: provider === "opencode"
-														? "OpenCode Home Path"
+												: provider === "opencode"
+													? "OpenCode Home Path"
+													: provider === "pi"
+														? "Pi Home Path"
 														: "Codex Home Path"}
 										</FormLabel>
 										<FormControl>
@@ -383,8 +393,10 @@ export const HandleAgentProfile = ({
 												placeholder={
 													provider === "claude_code"
 														? "/home/user"
-															: provider === "opencode"
-																? "/home/user"
+														: provider === "opencode"
+															? "/home/user"
+															: provider === "pi"
+																? "/home/user/.pi/agent"
 																: "/home/user/.codex"
 												}
 												{...field}
@@ -393,8 +405,10 @@ export const HandleAgentProfile = ({
 										<FormDescription>
 											{provider === "claude_code"
 												? "Absolute host user home path containing settings.json."
-													: provider === "opencode"
-														? "Absolute home path containing .config/opencode and .local/share/opencode."
+												: provider === "opencode"
+													? "Absolute home path containing .config/opencode and .local/share/opencode."
+													: provider === "pi"
+														? "Absolute Pi agent home path containing auth.json (and optional models.json)."
 														: "Absolute Codex home path containing auth.json."}
 										</FormDescription>
 										<FormMessage />
@@ -439,16 +453,16 @@ export const HandleAgentProfile = ({
 									<FormItem>
 										<FormLabel>API Key</FormLabel>
 										<FormControl>
-										<Input
-											type="password"
-											placeholder={
+											<Input
+												type="password"
+												placeholder={
 													provider === "opencode"
 														? "Zen / provider API key"
 														: "sk-..."
-											}
-											autoComplete="one-time-code"
-											{...field}
-										/>
+												}
+												autoComplete="one-time-code"
+												{...field}
+											/>
 										</FormControl>
 										<FormMessage />
 									</FormItem>
@@ -468,14 +482,12 @@ export const HandleAgentProfile = ({
 								<FormItem>
 									<FormLabel>Model</FormLabel>
 									<FormControl>
-									<Input
-										placeholder={
-												provider === "opencode"
-													? "glm-5.3"
-													: "gpt-5.4"
-										}
-										{...field}
-									/>
+										<Input
+											placeholder={
+												provider === "opencode" ? "glm-5.3" : "gpt-5.4"
+											}
+											{...field}
+										/>
 									</FormControl>
 									<FormDescription>
 										The model name used by the selected agent runtime

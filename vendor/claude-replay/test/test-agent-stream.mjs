@@ -7,6 +7,7 @@ import { parseTranscriptFromText } from "../src/parser.mjs";
 const CODEX_FIXTURE = readFileSync(new URL("./fixture-codex.jsonl", import.meta.url), "utf8");
 const CLAUDE_FIXTURE = readFileSync(new URL("./fixture.jsonl", import.meta.url), "utf8");
 const GROK_FIXTURE = readFileSync(new URL("./fixture-grok.jsonl", import.meta.url), "utf8");
+const PI_FIXTURE = readFileSync(new URL("./fixture-pi.jsonl", import.meta.url), "utf8");
 
 const feedInChunks = (text, chunkSize, format = "codex") => {
   const parser = createAgentStreamParser({ format });
@@ -34,6 +35,16 @@ describe("AgentStream parser", () => {
     const result = feedInChunks(GROK_FIXTURE, 19, "grok");
     assert.deepEqual(result.turns, parseTranscriptFromText(GROK_FIXTURE));
     assert.equal(result.warningCount, 0);
+  });
+
+  it("matches batch parsing when Pi session JSONL arrives in arbitrary chunks", () => {
+    const result = feedInChunks(PI_FIXTURE, 15, "pi");
+    assert.deepEqual(result.turns, parseTranscriptFromText(PI_FIXTURE));
+    assert.equal(result.warningCount, 0);
+    assert.equal(result.turns.length, 1);
+    assert.equal(result.turns[0].user_text, "Audit auth.c");
+    assert.equal(result.turns[0].blocks[1].tool_call.name, "Read");
+    assert.equal(result.turns[0].blocks[1].tool_call.result, "int main() { return 0; }");
   });
 
   it("does not parse an incomplete JSONL line until the next chunk", () => {

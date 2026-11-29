@@ -24,7 +24,7 @@ const JOB_AGENT_HOME_DIR_NAME = "agent-home";
 const CCUSAGE_TIMEOUT_MS = 30_000;
 const SESSION_RETRY_DELAY_MS = 250;
 
-export type AgentHomeTokenProvider = "claude_code" | "codex";
+export type AgentHomeTokenProvider = "claude_code" | "codex" | "pi";
 
 export type AgentHomeTokenUsage = {
 	inputTokens: number;
@@ -80,14 +80,14 @@ const asRecord = (value: unknown): Record<string, unknown> | null =>
 export const mapAgentHomeTokenProvider = (
 	provider: string | null | undefined,
 ): AgentHomeTokenProvider | null => {
-	if (provider === "claude_code" || provider === "codex") {
+	if (provider === "claude_code" || provider === "codex" || provider === "pi") {
 		return provider;
 	}
 	return null;
 };
 
 const toCcusageCliProvider = (
-	provider: AgentHomeTokenProvider,
+	provider: Exclude<AgentHomeTokenProvider, "pi">,
 ): CcusageCliProvider => {
 	if (provider === "claude_code") return "claude";
 	return "codex";
@@ -97,6 +97,7 @@ const toTranscriptProvider = (
 	provider: AgentHomeTokenProvider,
 ): NativeAgentTranscriptProvider => {
 	if (provider === "claude_code") return "claude-code";
+	if (provider === "pi") return "pi";
 	return "codex";
 };
 
@@ -451,8 +452,59 @@ const logTokenUsage = (event: string, details: Record<string, unknown>) => {
 	console.log("[scan-token-usage]", JSON.stringify({ event, ...details }));
 };
 
+const usageFromPiObject = (
+	raw: Record<string, unknown>,
+): AgentHomeTokenUsage => {
+	const cost = asRecord(raw.cost);
+	return withTotal({
+		inputTokens: toTokenCount(raw.input),
+		outputTokens: toTokenCount(raw.output),
+		thoughtTokens: toTokenCount(raw.reasoning),
+		cachedReadTokens: toTokenCount(raw.cacheRead),
+		cachedWriteTokens: toTokenCount(raw.cacheWrite),
+		estimatedCost: toCost(cost?.total),
+	});
+};
+
+export const parsePiSessionUsage = (
+	raw: string,
+): AgentHomeTokenUsage | null => {
+	let total = emptyUsage();
+	for (const line of raw.split("\n")) {
+		const trimmed = line.trim();
+		if (!trimmed) continue;
+		let entry: Record<string, unknown> | null = null;
+		try {
+			entry = asRecord(JSON.parse(trimmed));
+		} catch {
+			continue;
+		}
+		if (!entry) continue;
+		let usageRecord: Record<string, unknown> | null = null;
+		if (entry.type === "message") {
+			const message = asRecord(entry.message);
+			if (
+				message &&
+				(message.role === "assistant" || message.role === "toolResult")
+			) {
+				usageRecord = asRecord(message.usage);
+			}
+		} else if (
+			entry.type === "usage" ||
+			entry.type === "compaction" ||
+			entry.type === "branch_summary"
+		) {
+			usageRecord = asRecord(entry.usage);
+		}
+		if (usageRecord) {
+			total = withTotal(sumUsage(total, usageFromPiObject(usageRecord)));
+		}
+	}
+	return total.totalTokens > 0 ? total : null;
+};
+
 const runCcusageSession = async (input: {
-	provider: AgentHomeTokenProvider;
+	provider: Exclude<AgentHomeTokenProvider, "pi">;
 	agentHomePath: string;
 	sessionId: string;
 	runner?: CcusageRunner;
@@ -507,6 +559,21 @@ export const readAgentHomeSessionTokenUsage = async (input: {
 		input.agentProfile,
 	);
 	const load = async () => {
+		if (provider === "pi") {
+			const transcript = await findNativeAgentTranscript({
+				roots: buildNativeAgentTranscriptRoots({
+					runtimeDir: agentHomePath,
+					scanJobId: input.scanJobId,
+				}),
+				provider: "pi",
+				threadId,
+			});
+			if (!transcript) {
+				return null;
+			}
+			const content = await fs.readFile(transcript, "utf-8").catch(() => "");
+			return content ? parsePiSessionUsage(content) : null;
+		}
 		const sessionId = await resolveCcusageSessionId({
 			provider,
 			threadId,

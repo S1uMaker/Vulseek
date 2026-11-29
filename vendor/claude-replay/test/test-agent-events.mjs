@@ -269,4 +269,36 @@ describe("ACP agent event normalization", () => {
       },
     }), []);
   });
+
+  it("normalizes Pi tool and thinking events", () => {
+    const normalizer = createAgentEventNormalizer({ format: "pi" });
+    assert.deepEqual(normalizer.push({
+      sessionId: "pi-1",
+      update: {
+        sessionUpdate: "agent_thought_chunk",
+        content: { type: "text", text: "Tracing" },
+      },
+    }), [{ kind: "thinking", text: "Tracing" }]);
+    assert.deepEqual(normalizer.push({
+      sessionId: "pi-1",
+      update: {
+        sessionUpdate: "tool_call",
+        toolCallId: "tc-1",
+        name: "read",
+        title: "read /workspace/a.c",
+        kind: "read",
+        status: "in_progress",
+        rawInput: { path: "/workspace/a.c" },
+      },
+    }), [{
+      kind: "tool",
+      tool_call: {
+        tool_use_id: "tc-1",
+        name: "Read",
+        input: { file_path: "/workspace/a.c" },
+        status: "in_progress",
+        is_error: false,
+      },
+    }]);
+  });
 });

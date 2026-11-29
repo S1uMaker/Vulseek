@@ -1,4 +1,4 @@
-const SUPPORTED_FORMATS = new Set(["codex", "claude-code"]);
+const SUPPORTED_FORMATS = new Set(["codex", "claude-code", "pi"]);
 const GOAL_STATUSES = new Set(["active", "paused", "blocked", "limited", "complete"]);
 const GOAL_CONTROL_METHOD = "_session/goal";
 

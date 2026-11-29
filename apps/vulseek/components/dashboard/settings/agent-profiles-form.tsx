@@ -18,12 +18,14 @@ const PROVIDER_LABEL: Record<string, string> = {
 	codex: "Codex",
 	claude_code: "Claude Code",
 	opencode: "OpenCode",
+	pi: "Pi",
 };
 
 const HOME_LABEL: Record<string, string> = {
 	codex: "codex home",
 	claude_code: "claude home",
 	opencode: "opencode home",
+	pi: "pi home",
 };
 
 export const AgentProfilesForm = () => {
@@ -46,8 +48,8 @@ export const AgentProfilesForm = () => {
 								Agent Profiles
 							</CardTitle>
 							<CardDescription>
-								Configure how Codex, Claude Code, or OpenCode agents authenticate
-								and run inside scan sandbox containers
+								Configure how Codex, Claude Code, OpenCode, or Pi agents
+								authenticate and run inside scan sandbox containers
 							</CardDescription>
 						</div>
 						{agentProfiles && agentProfiles.length > 0 && (

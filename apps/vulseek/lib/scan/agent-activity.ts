@@ -56,7 +56,7 @@ export type AgentActivityMetadata = {
 	scanJobId: string;
 	taskKind: string;
 	containerName?: string | null;
-	provider?: "codex" | "claude" | "opencode";
+	provider?: "codex" | "claude" | "opencode" | "pi";
 	status?: string;
 	sessionId?: string | null;
 };

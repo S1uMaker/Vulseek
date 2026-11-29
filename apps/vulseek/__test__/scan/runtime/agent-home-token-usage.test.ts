@@ -4,6 +4,7 @@ import path from "node:path";
 import { describe, expect, it } from "vitest";
 import {
 	parseCcusageSessionOutput,
+	parsePiSessionUsage,
 	resolveCcusageSessionId,
 	selectCcusageSessionUsage,
 } from "../../../../../packages/server/src/services/scan/runtime/agent-home-token-usage";
@@ -143,5 +144,50 @@ describe("agent-home token usage", () => {
 			agentHomePath: agentHome,
 		});
 		expect(sessionId).toBe("2026/08/31/rollout-xyz-thread-42");
+	});
+
+	it("parses Pi session JSONL usage entries", () => {
+		const raw = [
+			JSON.stringify({ type: "session", version: 3, id: "pi-1" }),
+			JSON.stringify({
+				type: "message",
+				id: "m1",
+				message: {
+					role: "assistant",
+					usage: {
+						input: 100,
+						output: 20,
+						cacheRead: 50,
+						cacheWrite: 10,
+						cost: { total: 0.02 },
+					},
+				},
+			}),
+			JSON.stringify({
+				type: "message",
+				id: "m2",
+				message: {
+					role: "assistant",
+					usage: {
+						input: 40,
+						output: 10,
+						cacheRead: 30,
+						cacheWrite: 0,
+						cost: { total: 0.01 },
+					},
+				},
+			}),
+		].join("\n");
+
+		const usage = parsePiSessionUsage(raw);
+		expect(usage).toEqual({
+			inputTokens: 140,
+			outputTokens: 30,
+			thoughtTokens: 0,
+			cachedReadTokens: 80,
+			cachedWriteTokens: 10,
+			estimatedCost: 0.03,
+			totalTokens: 260,
+		});
 	});
 });

@@ -1772,6 +1772,13 @@
       "when": 1788624000000,
       "tag": "0252_agent_provider_drop_grok_build",
       "breakpoints": true
+    },
+    {
+      "idx": 253,
+      "version": "7",
+      "when": 1788710400000,
+      "tag": "0253_agent_provider_pi",
+      "breakpoints": true
     }
   ]
 }

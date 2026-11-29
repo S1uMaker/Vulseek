@@ -1,7 +1,7 @@
 export type AgentStreamMetadata = {
 	taskId: string;
 	scanJobId: string;
-	provider: "codex" | "claude-code" | "opencode";
+	provider: "codex" | "claude-code" | "opencode" | "pi";
 	threadId: string | null;
 	status: string;
 };

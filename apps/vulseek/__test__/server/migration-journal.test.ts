@@ -26,8 +26,8 @@ describe("migration journal", () => {
 			.filter((tag) => !journalTags.has(tag))
 			.sort();
 
-		expect(journal.entries).toHaveLength(253);
-		expect(journal.entries.at(-1)?.tag).toBe("0252_agent_provider_drop_grok_build");
+		expect(journal.entries).toHaveLength(254);
+		expect(journal.entries.at(-1)?.tag).toBe("0253_agent_provider_pi");
 		expect(unregisteredTags).toEqual(["0057_damp_prism"]);
 		expect(journal.entries.map((entry) => entry.idx)).toEqual(
 			journal.entries.map((_, index) => index),
@@ -101,7 +101,7 @@ describe("migration journal", () => {
 		expect(migration).toContain('"sourceTaskId"');
 		expect(migration).toContain('"payload" jsonb');
 		expect(migration).toContain("scan_job_stage_stats");
-		expect(migration).toContain("DROP TABLE IF EXISTS \"task_outputs\"");
+		expect(migration).toContain('DROP TABLE IF EXISTS "task_outputs"');
 	});
 
 	it("adds a JSONB output list to scan jobs", () => {

@@ -42,6 +42,7 @@ const CONTAINER_SCAN_CONTEXT_ROOT = "/scan-context";
 const TASK_ALIAS_ROOT_IN_CONTAINER = "/task";
 const LANE_ALIAS_ROOT_IN_CONTAINER = "/lane";
 const ACP_DRIVER_FILE_NAME = "/opt/vulseek-acp/vulseek-acp-driver.mjs";
+const PI_ACP_ADAPTER_FILE_NAME = "/opt/vulseek-acp/vulseek-pi-acp.mjs";
 const STRUCTURED_OUTPUT_SCHEMA_FILE_NAME = "output.schema.json";
 const STRUCTURED_OUTPUT_RESULT_FILE_NAME = "output.json";
 const CLAUDE_HOME_IN_CONTAINER = "/root/.claude";
@@ -330,6 +331,92 @@ const buildOpenCodeEnvPairs = (
 	`OPENCODE_CONFIG=${opencodeConfigPath}`,
 	...(resolveAgentAuthMode(agentProfile) === "api_key"
 		? [`VULSEEK_PROVIDER_API_KEY=${agentProfile.apiKey}`]
+		: []),
+	...parseAgentProfileEnvPairs(agentProfile),
+];
+
+export const PI_PROVIDER_ID = "vulseek";
+
+const SUPPORTED_PI_THINKING_LEVELS = new Set([
+	"off",
+	"minimal",
+	"low",
+	"medium",
+	"high",
+	"xhigh",
+	"max",
+]);
+
+export const mapPiThinkingLevel = (
+	thinkingLevel: string | null | undefined,
+	enabled = true,
+) => {
+	if (!enabled) {
+		return "off";
+	}
+	const value = (thinkingLevel || "").trim().toLowerCase();
+	if (!value) {
+		return "medium";
+	}
+	if (SUPPORTED_PI_THINKING_LEVELS.has(value)) {
+		return value;
+	}
+	if (value === "extra high" || value === "extra-high" || value === "highest") {
+		return "xhigh";
+	}
+	return "high";
+};
+
+/**
+ * Pi reads API credentials from env via `$VULSEEK_PROVIDER_API_KEY` inside
+ * `models.json`, keeping secrets out of the persisted agent-home directory.
+ */
+export const buildPiModelsJson = (agentProfile: AgentProfileLike) => {
+	const modelId = agentProfile.model.trim();
+	return JSON.stringify(
+		{
+			providers: {
+				[PI_PROVIDER_ID]: {
+					name: "Vulseek",
+					baseUrl: agentProfile.baseUrl,
+					api: "openai-completions",
+					apiKey: "$VULSEEK_PROVIDER_API_KEY",
+					authHeader: true,
+					models: modelId
+						? [
+								{
+									id: modelId,
+									name: modelId,
+									reasoning: true,
+									input: ["text"],
+									contextWindow: 128000,
+									maxTokens: 16384,
+								},
+							]
+						: [],
+				},
+			},
+		},
+		null,
+		2,
+	);
+};
+
+const buildPiEnvPairs = (
+	agentProfile: AgentProfileLike,
+	piAgentDir: string,
+) => [
+	`PI_CODING_AGENT_DIR=${piAgentDir}`,
+	"PI_OFFLINE=1",
+	...(agentProfile.model.trim()
+		? [`VULSEEK_PI_MODEL=${agentProfile.model.trim()}`]
+		: []),
+	`VULSEEK_PI_THINKING_LEVEL=${mapPiThinkingLevel(
+		agentProfile.thinkingLevel,
+		agentProfile.thinkingLevelEnabled,
+	)}`,
+	...(resolveAgentAuthMode(agentProfile) === "api_key"
+		? [`VULSEEK_PROVIDER_API_KEY=${agentProfile.apiKey || "vulseek-local"}`]
 		: []),
 	...parseAgentProfileEnvPairs(agentProfile),
 ];
@@ -1278,6 +1365,55 @@ const copyOpenCodeAssetsToContainerHome = async (
 	await waitForContainerPaths(containerName, [configPath]);
 };
 
+const copyPiAssetsToContainerHome = async (
+	containerName: string,
+	agentHome: string,
+	agentProfile?: AgentProfileLike | null,
+) => {
+	if (!agentProfile || agentProfile.provider !== "pi") {
+		return;
+	}
+	const modelsPath = path.posix.join(agentHome, "models.json");
+	const authPath = path.posix.join(agentHome, "auth.json");
+	if (resolveAgentAuthMode(agentProfile) === "host_home") {
+		const hostPath = resolveAgentHomeHostPath(agentProfile);
+		if (!hostPath) {
+			throw new Error(
+				"Pi host home auth mode is enabled but no home path was configured on the agent profile.",
+			);
+		}
+		await copyHostFileToContainer({
+			containerName,
+			sourcePath: path.join(hostPath, "auth.json"),
+			targetPath: authPath,
+			description: "Pi host home auth.json",
+		});
+		await copyHostFileToContainer({
+			containerName,
+			sourcePath: path.join(hostPath, "models.json"),
+			targetPath: modelsPath,
+			description: "Pi host home models.json",
+		}).catch(async () => {
+			if (agentProfile.baseUrl.trim()) {
+				await writeContainerFile(
+					containerName,
+					modelsPath,
+					`${buildPiModelsJson(agentProfile)}\n`,
+				);
+			}
+		});
+		await waitForContainerPaths(containerName, [authPath]);
+		return;
+	}
+	await writeContainerFile(
+		containerName,
+		modelsPath,
+		`${buildPiModelsJson(agentProfile)}\n`,
+	);
+	await writeContainerFile(containerName, authPath, "{}\n");
+	await waitForContainerPaths(containerName, [modelsPath, authPath]);
+};
+
 const copyClaudeAssetsToContainerHome = async (
 	containerName: string,
 	claudeHome: string,
@@ -1737,9 +1873,14 @@ const syncAcpDriverIntoContainer = async (
 		"sync_acp_driver",
 		assets.acpDriverPath,
 		() =>
-			execAsync(
-				`docker cp '${escapeSingleQuotes(assets.acpDriverPath)}' ${containerName}:'${ACP_DRIVER_FILE_NAME}'`,
-			),
+			Promise.all([
+				execAsync(
+					`docker cp '${escapeSingleQuotes(assets.acpDriverPath)}' ${containerName}:'${ACP_DRIVER_FILE_NAME}'`,
+				),
+				execAsync(
+					`docker cp '${escapeSingleQuotes(assets.piAcpAdapterPath)}' ${containerName}:'${PI_ACP_ADAPTER_FILE_NAME}'`,
+				),
+			]),
 	);
 };
 
@@ -1916,6 +2057,30 @@ const prepareTaskAgentHomeInContainer = async (input: {
 			"",
 			() =>
 				copyClaudeAssetsToContainerHome(
+					input.containerName,
+					input.agentHomePathInContainer,
+					input.agentProfile,
+				),
+		);
+	} else if (input.agentProvider === "pi") {
+		await withHostBootstrapLog(
+			input.logPath,
+			"agent_home_copy_pi_assets",
+			"",
+			() =>
+				copyPiAssetsToContainerHome(
+					input.containerName,
+					input.agentHomePathInContainer,
+					input.agentProfile,
+				),
+		);
+	} else if (input.agentProvider === "opencode") {
+		await withHostBootstrapLog(
+			input.logPath,
+			"agent_home_copy_opencode_assets",
+			"",
+			() =>
+				copyOpenCodeAssetsToContainerHome(
 					input.containerName,
 					input.agentHomePathInContainer,
 					input.agentProfile,
@@ -2164,12 +2329,17 @@ export const runSingleTurnAgentInContainer = async (
 							taskAgentHome.agentHomePathInContainer,
 						)
 					: agentProvider === "opencode"
-							? buildOpenCodeEnvPairs(
+						? buildOpenCodeEnvPairs(
+								input.agentProfile,
+								path.posix.join(
+									taskAgentHome.agentHomePathInContainer,
+									".config/opencode/opencode.json",
+								),
+							)
+						: agentProvider === "pi"
+							? buildPiEnvPairs(
 									input.agentProfile,
-									path.posix.join(
-										taskAgentHome.agentHomePathInContainer,
-										".config/opencode/opencode.json",
-									),
+									taskAgentHome.agentHomePathInContainer,
 								)
 							: parseAgentProfileEnvPairs(input.agentProfile),
 			)
@@ -2179,14 +2349,21 @@ export const runSingleTurnAgentInContainer = async (
 			? "claude"
 			: input.agentProfile?.provider === "opencode"
 				? "opencode"
-				: "codex";
+				: input.agentProfile?.provider === "pi"
+					? "pi"
+					: "codex";
 	const buildDriverTaskInput = () => ({
 		scanJobId: input.scanJob.scanJobId,
 		taskId: input.taskId || undefined,
 		stageName: input.stageName || undefined,
 		provider: driverProvider,
 		...(driverProvider === "opencode"
-				? { adapterCommand: "opencode", adapterArgs: ["acp"] }
+			? { adapterCommand: "opencode", adapterArgs: ["acp"] }
+			: driverProvider === "pi"
+				? {
+						adapterCommand: "node",
+						adapterArgs: [PI_ACP_ADAPTER_FILE_NAME],
+					}
 				: {}),
 		cwd: input.cwd,
 		mcpServers: input.mcpServers ?? [],

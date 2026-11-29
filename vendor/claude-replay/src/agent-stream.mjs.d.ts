@@ -1,4 +1,9 @@
-export type AgentStreamFormat = "codex" | "claude-code" | "grok" | "opencode";
+export type AgentStreamFormat =
+	| "codex"
+	| "claude-code"
+	| "grok"
+	| "opencode"
+	| "pi";
 
 export type AgentStreamToolCall = {
 	tool_use_id: string;

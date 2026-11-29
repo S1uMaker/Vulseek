@@ -3,8 +3,15 @@ import { createIncrementalParser as createClaudeCodeParser } from "./formats/cla
 import { createIncrementalParser as createCodexParser } from "./formats/codex.mjs";
 import { createIncrementalParser as createGrokParser } from "./formats/grok.mjs";
 import { createIncrementalParser as createOpenCodeParser } from "./formats/opencode.mjs";
+import { createIncrementalParser as createPiParser } from "./formats/pi.mjs";
 
-const SUPPORTED_FORMATS = new Set(["codex", "claude-code", "grok", "opencode"]);
+const SUPPORTED_FORMATS = new Set([
+	"codex",
+	"claude-code",
+	"grok",
+	"opencode",
+	"pi",
+]);
 
 const cloneTurns = (turns) => JSON.parse(JSON.stringify(turns));
 
@@ -37,7 +44,9 @@ export function createAgentStreamParser({ format }) {
 				? createGrokParser()
 				: format === "opencode"
 					? createOpenCodeParser()
-					: createClaudeCodeParser();
+					: format === "pi"
+						? createPiParser()
+						: createClaudeCodeParser();
 	let pendingLine = "";
 	let turns = [];
 	let warningCount = 0;

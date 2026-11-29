@@ -137,6 +137,7 @@ describe("AgentStream incremental state", () => {
 	it("uses the actual provider label", () => {
 		expect(formatAgentStreamProvider("codex")).toBe("CODEX");
 		expect(formatAgentStreamProvider("claude-code")).toBe("CLAUDE CODE");
+		expect(formatAgentStreamProvider("pi")).toBe("PI");
 	});
 });
 

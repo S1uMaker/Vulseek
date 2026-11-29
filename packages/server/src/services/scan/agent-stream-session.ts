@@ -38,7 +38,9 @@ export const findAgentStreamRuntimeByTaskId = async (
 			? "claude-code"
 			: runtime.provider === "opencode"
 				? "opencode"
-				: "codex";
+				: runtime.provider === "pi"
+					? "pi"
+					: "codex";
 	const transcriptPath = await findNativeAgentTranscript({
 		roots,
 		provider,

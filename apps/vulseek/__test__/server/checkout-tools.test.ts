@@ -4,10 +4,10 @@ import {
 	buildCheckoutToolsImageTag,
 	buildCheckoutToolsStatus,
 	canRebuildCheckoutTools,
+	checkoutImageMatchesCurrentTools,
 	computeCheckoutToolsVersion,
 	createCheckoutToolsBuildManager,
 	inspectRequiredToolsImageReference,
-	checkoutImageMatchesCurrentTools,
 	matchesCheckoutToolsImageLabels,
 	resolveCheckoutToolsImageVariant,
 	SCAN_TOOLS_VERSION_LABEL,
@@ -18,6 +18,7 @@ const definitionInputs = {
 	dockerfile: "FROM ubuntu:24.04\nRUN echo tools\n",
 	codexAcpPatch: "codex patch",
 	acpDriver: "driver source",
+	piAcpAdapter: "pi acp adapter source",
 	agentEvents: "normalizer source",
 };
 
@@ -131,17 +132,18 @@ describe("checkout tools definition", () => {
 			process.cwd(),
 			"../../packages/server/src/services/dockerfiles",
 		);
-		const [toolsDockerfile, checkoutDockerfile, codexAcpPatch] = await Promise.all([
-			readFile(path.join(dockerfilesDir, "Dockerfile.scan-tools"), "utf8"),
-			readFile(
-				path.join(dockerfilesDir, "Dockerfile.scan-checkout.template"),
-				"utf8",
-			),
-			readFile(
-				path.join(dockerfilesDir, "codex-acp-fork-1.3.0.patch"),
-				"utf8",
-			),
-		]);
+		const [toolsDockerfile, checkoutDockerfile, codexAcpPatch] =
+			await Promise.all([
+				readFile(path.join(dockerfilesDir, "Dockerfile.scan-tools"), "utf8"),
+				readFile(
+					path.join(dockerfilesDir, "Dockerfile.scan-checkout.template"),
+					"utf8",
+				),
+				readFile(
+					path.join(dockerfilesDir, "codex-acp-fork-1.3.0.patch"),
+					"utf8",
+				),
+			]);
 
 		expect(toolsDockerfile).toContain(
 			'LABEL com.fuzzing-peach.vulseek.scan-tools.version="${VULSEEK_TOOLS_VERSION}"',

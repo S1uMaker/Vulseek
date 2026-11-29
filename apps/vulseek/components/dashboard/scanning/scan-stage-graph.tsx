@@ -1737,7 +1737,8 @@ const asPreviewAgentProfile = (
 	const provider =
 		record.provider === "claude_code" ||
 		record.provider === "codex" ||
-		record.provider === "opencode"
+		record.provider === "opencode" ||
+		record.provider === "pi"
 			? record.provider
 			: "codex";
 	const authMode = record.authMode === "host_home" ? "host_home" : "api_key";
@@ -1786,9 +1787,12 @@ export const FullScanStageGraphPreview = ({
 		data: graph,
 		isLoading,
 		error,
-	} = api.scan.fullScanStageGraph.useQuery(target ?? { applicationId: "", pipelineId }, {
-		enabled: Boolean(target),
-	});
+	} = api.scan.fullScanStageGraph.useQuery(
+		target ?? { applicationId: "", pipelineId },
+		{
+			enabled: Boolean(target),
+		},
+	);
 	const { data: agentProfiles } = api.ai.getAgentProfiles.useQuery();
 	const handleStageSettingSave = (
 		stageName: string,
@@ -1813,17 +1817,17 @@ export const FullScanStageGraphPreview = ({
 				"{{type}} scan pipeline preview.",
 				{
 					type:
-									pipelineId === "delta"
+						pipelineId === "delta"
 							? scanT(t, "scan.scanType.delta", "Delta Scan")
-											: pipelineId === "research"
+							: pipelineId === "research"
 								? scanT(t, "scan.scanType.research", "Research Scan")
-												: pipelineId === "tob-goal"
+								: pipelineId === "tob-goal"
 									? scanT(t, "scan.scanType.goal", "Goal Scan")
 									: scanT(t, "scan.scanType.full", "Full Scan"),
 				},
 			)}
 			heightClassName={
-					pipelineId === "research" || pipelineId === "tob-goal"
+				pipelineId === "research" || pipelineId === "tob-goal"
 					? "h-[600px]"
 					: "h-[360px]"
 			}

@@ -52,7 +52,7 @@ import {
 type AgentProfileOption = {
 	agentProfileId: string;
 	name: string;
-	provider?: "codex" | "claude_code" | "opencode" | string;
+	provider?: "codex" | "claude_code" | "opencode" | "pi" | string;
 	isEnabled: boolean;
 };
 
@@ -80,9 +80,7 @@ type StageDefinition = {
 };
 
 const titleCase = (value: string) =>
-	value
-		.replace(/[-_]/g, " ")
-		.replace(/\b\w/g, (char) => char.toUpperCase());
+	value.replace(/[-_]/g, " ").replace(/\b\w/g, (char) => char.toUpperCase());
 
 const PIPELINE_TITLES: Record<string, string> = {
 	full: "Full Scan",
@@ -119,8 +117,7 @@ const getStageConcurrency = (
 	target: ScanStageSettingsTarget,
 	stage: StageDefinition,
 ) =>
-	target.scanStageSettings?.[stage.stageName]?.concurrency ||
-	stage.concurrency;
+	target.scanStageSettings?.[stage.stageName]?.concurrency || stage.concurrency;
 
 export const ScanStageSettingsPanel = ({
 	target,
@@ -253,10 +250,7 @@ export const ScanStageSettingsPanel = ({
 		() =>
 			buildPipelineStageTree(pipelines, rows).map((pipeline) => ({
 				...pipeline,
-				selection: getStageSelectionState(
-					checkedStageNames,
-					pipeline.stageIds,
-				),
+				selection: getStageSelectionState(checkedStageNames, pipeline.stageIds),
 			})),
 		[checkedStageNames, pipelines, rows],
 	);
@@ -283,9 +277,7 @@ export const ScanStageSettingsPanel = ({
 						<BotIcon className="size-5 text-muted-foreground" />
 						Stage Agent Settings
 					</CardTitle>
-					<CardDescription>
-						Loading scan pipeline definitions.
-					</CardDescription>
+					<CardDescription>Loading scan pipeline definitions.</CardDescription>
 				</CardHeader>
 			</Card>
 		);
@@ -354,8 +346,7 @@ export const ScanStageSettingsPanel = ({
 									aria-label={`Edit ${checkedStageNames.size} selected stages`}
 									onClick={() => {
 										batchForm.reset({
-											agentProfileId:
-												enabledProfiles[0]?.agentProfileId ?? "",
+											agentProfileId: enabledProfiles[0]?.agentProfileId ?? "",
 										});
 										setIsBatchEditOpen(true);
 									}}
@@ -400,23 +391,21 @@ export const ScanStageSettingsPanel = ({
 										)}
 									</Button>
 									<Checkbox
-									checked={
-										pipeline.selection.allChecked ||
-										(pipeline.selection.someChecked
-											? "indeterminate"
-											: false)
-									}
-									onCheckedChange={(v) =>
-										setCheckedStageNames((previous) =>
-											toggleStageSelection(
-												previous,
-												pipeline.stageIds,
-												Boolean(v),
-											),
-										)
-									}
-									aria-label={`Select ${pipeline.name}`}
-								/>
+										checked={
+											pipeline.selection.allChecked ||
+											(pipeline.selection.someChecked ? "indeterminate" : false)
+										}
+										onCheckedChange={(v) =>
+											setCheckedStageNames((previous) =>
+												toggleStageSelection(
+													previous,
+													pipeline.stageIds,
+													Boolean(v),
+												),
+											)
+										}
+										aria-label={`Select ${pipeline.name}`}
+									/>
 									<button
 										type="button"
 										className="flex min-w-0 flex-1 items-center justify-between gap-3 text-left"
@@ -441,10 +430,10 @@ export const ScanStageSettingsPanel = ({
 								{expanded ? (
 									<div className="border-t bg-muted/10">
 										{pipeline.stages.map((stage) => (
-									<div
-											key={`${pipeline.id}-${stage.stageName}`}
-											className="flex min-h-16 items-center gap-3 border-t px-3 pl-12 first:border-t-0 hover:bg-muted/25"
-									>
+											<div
+												key={`${pipeline.id}-${stage.stageName}`}
+												className="flex min-h-16 items-center gap-3 border-t px-3 pl-12 first:border-t-0 hover:bg-muted/25"
+											>
 												<Checkbox
 													checked={checkedStageNames.has(stage.stageName)}
 													onCheckedChange={(v) =>
@@ -455,13 +444,13 @@ export const ScanStageSettingsPanel = ({
 												<div className="min-w-0 flex-1">
 													<div className="flex min-w-0 items-center gap-2">
 														<span className="truncate text-sm font-medium">
-														{stage.label}
+															{stage.label}
 														</span>
-													{!stage.disableable ? (
-														<Badge variant="secondary" className="shrink-0">
-															Required
-														</Badge>
-													) : null}
+														{!stage.disableable ? (
+															<Badge variant="secondary" className="shrink-0">
+																Required
+															</Badge>
+														) : null}
 													</div>
 													<div className="truncate text-xs text-muted-foreground">
 														{stage.stageName}
@@ -482,18 +471,18 @@ export const ScanStageSettingsPanel = ({
 													<div className="text-sm font-medium">
 														{stage.concurrency} / {stage.maxConcurrency}
 													</div>
+												</div>
+												<Button
+													type="button"
+													variant="ghost"
+													size="icon"
+													className="size-8 shrink-0"
+													onClick={() => setSelectedStageName(stage.stageName)}
+													aria-label={`Edit ${stage.label}`}
+												>
+													<Pencil className="size-4" />
+												</Button>
 											</div>
-											<Button
-												type="button"
-												variant="ghost"
-												size="icon"
-												className="size-8 shrink-0"
-												onClick={() => setSelectedStageName(stage.stageName)}
-												aria-label={`Edit ${stage.label}`}
-											>
-												<Pencil className="size-4" />
-											</Button>
-									</div>
 										))}
 									</div>
 								) : null}

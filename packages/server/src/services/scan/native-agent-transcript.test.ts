@@ -150,4 +150,30 @@ describe("findNativeAgentTranscript", () => {
 			codexExpected,
 		);
 	});
+
+	it("finds a Pi transcript by exact session id suffix", async () => {
+		const root = await makeRoot();
+		const sessions = path.join(
+			root,
+			"agent-home",
+			"pi-profile",
+			"sessions",
+			"--workspace-repo--",
+		);
+		await mkdir(sessions, { recursive: true });
+		const expected = path.join(
+			sessions,
+			"2026-11-29T10-00-00Z_pi-thread-99.jsonl",
+		);
+		await writeFile(expected, "{}\n");
+
+		assert.equal(
+			await findNativeAgentTranscript({
+				roots: [root],
+				provider: "pi",
+				threadId: "pi-thread-99",
+			}),
+			expected,
+		);
+	});
 });

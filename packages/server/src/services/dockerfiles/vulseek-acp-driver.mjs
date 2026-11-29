@@ -6,7 +6,8 @@ import path from "node:path";
 import { Readable, Transform, Writable } from "node:stream";
 import * as acp from "@agentclientprotocol/sdk";
 
-export const VULSEEK_ACP_DRIVER_VERSION = "2026-09-01-runtime-notify-goal-watch";
+export const VULSEEK_ACP_DRIVER_VERSION =
+	"2026-09-01-runtime-notify-goal-watch";
 const SESSION_STEERING_METHOD = "_session/steering";
 const RUNTIME_NOTIFY_TYPE = "runtime_notify";
 const PROMPT_TIMEOUT_MS = 30 * 60 * 1000;
@@ -21,8 +22,7 @@ const TERMINAL_TOOL_STATUSES = new Set([
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 const asRecord = (value) =>
 	value && typeof value === "object" && !Array.isArray(value) ? value : {};
-const isRuntimeNotify = (value) =>
-	asRecord(value).type === RUNTIME_NOTIFY_TYPE;
+const isRuntimeNotify = (value) => asRecord(value).type === RUNTIME_NOTIFY_TYPE;
 const runtimeNotifyPromptText = (notify) => {
 	const count = Number(asRecord(notify).messageCount);
 	return `Inbound message count changed to ${Number.isFinite(count) ? count : "unknown"}.`;
@@ -78,8 +78,17 @@ const hasClaudeEffortConfigOption = (configOptions) =>
 const sessionSetConfigOptionMethod = () =>
 	acp.methods?.agent?.session?.setConfigOption || "session/set_config_option";
 
-const applyClaudeSessionEffort = async (ctx, sessionId, sessionResult, effort) => {
-	if (!effort || !sessionId || !hasClaudeEffortConfigOption(sessionResult?.configOptions)) {
+const applyClaudeSessionEffort = async (
+	ctx,
+	sessionId,
+	sessionResult,
+	effort,
+) => {
+	if (
+		!effort ||
+		!sessionId ||
+		!hasClaudeEffortConfigOption(sessionResult?.configOptions)
+	) {
 		return false;
 	}
 	await ctx.request(sessionSetConfigOptionMethod(), {
@@ -89,7 +98,6 @@ const applyClaudeSessionEffort = async (ctx, sessionId, sessionResult, effort) =
 	});
 	return true;
 };
-
 
 const resolveRuntimeIdentity = (taskInput) => ({
 	scanJobId:
@@ -125,11 +133,14 @@ const pendingProtocolWrites = new Map();
 
 const appendProtocolEvent = async (filePath, event) => {
 	if (!filePath) return;
-	const previousWrite = pendingProtocolWrites.get(filePath) || Promise.resolve();
-	const currentWrite = previousWrite.catch(() => {}).then(async () => {
-		await fs.mkdir(path.dirname(filePath), { recursive: true });
-		await fs.appendFile(filePath, `${JSON.stringify(event)}\n`, "utf-8");
-	});
+	const previousWrite =
+		pendingProtocolWrites.get(filePath) || Promise.resolve();
+	const currentWrite = previousWrite
+		.catch(() => {})
+		.then(async () => {
+			await fs.mkdir(path.dirname(filePath), { recursive: true });
+			await fs.appendFile(filePath, `${JSON.stringify(event)}\n`, "utf-8");
+		});
 	pendingProtocolWrites.set(filePath, currentWrite);
 	try {
 		await currentWrite;
@@ -270,6 +281,36 @@ const bumpAgentAcpIdle = () => {
 	IDLE_WATCH.current?.bump();
 };
 
+const createAcpStdoutFilter = () => {
+	let buffer = "";
+	return new Transform({
+		transform(chunk, _encoding, callback) {
+			buffer += chunk.toString("utf8");
+			const lines = buffer.split("\n");
+			buffer = lines.pop() ?? "";
+			const forwarded = [];
+			for (const line of lines) {
+				if (!line.trim()) continue;
+				bumpAgentAcpIdle();
+				forwarded.push(line);
+			}
+			if (!forwarded.length) {
+				callback();
+				return;
+			}
+			callback(null, `${forwarded.join("\n")}\n`);
+		},
+		flush(callback) {
+			if (!buffer.trim()) {
+				callback();
+				return;
+			}
+			bumpAgentAcpIdle();
+			callback(null, `${buffer}\n`);
+		},
+	});
+};
+
 const withTimeout = async (
 	promise,
 	timeoutMs,
@@ -289,15 +330,18 @@ const withTimeout = async (
 	const arm = () => {
 		if (finished) return;
 		clearTimer();
-		timer = setTimeout(() => {
-			void (async () => {
-				if (finished) return;
-				finished = true;
-				clearTimer();
-				await onTimeout().catch(() => {});
-				rejectIdle?.(timeoutError);
-			})();
-		}, Math.max(1, timeoutMs));
+		timer = setTimeout(
+			() => {
+				void (async () => {
+					if (finished) return;
+					finished = true;
+					clearTimer();
+					await onTimeout().catch(() => {});
+					rejectIdle?.(timeoutError);
+				})();
+			},
+			Math.max(1, timeoutMs),
+		);
 	};
 	const watch = {
 		bump() {
@@ -356,8 +400,7 @@ const hasGoalV1Capability = (initialized) => {
 
 const hasGoalCapability = hasGoalV1Capability;
 
-const isNativeGoalPrompt = (prompt) =>
-	/^\s*\/goal(?:\s|$)/i.test(prompt);
+const isNativeGoalPrompt = (prompt) => /^\s*\/goal(?:\s|$)/i.test(prompt);
 
 const stripGoalPrefix = (prompt) =>
 	prompt.replace(/^\s*\/goal(?:\s+|$)/i, "").trim();
@@ -401,7 +444,12 @@ const resolveGoalPromptParts = ({
 		push(parts, raw);
 		push(parts, followUp);
 		push(parts, protocol);
-		return { parts, recordFirst: false, resetStatus: false, recordedInitial: null };
+		return {
+			parts,
+			recordFirst: false,
+			resetStatus: false,
+			recordedInitial: null,
+		};
 	}
 
 	const needSetGoal =
@@ -429,7 +477,8 @@ const resolveGoalPromptParts = ({
 let lastInputForError = null;
 
 const run = async () => {
-	const inputPath = process.argv[2] || process.env.VULSEEK_ACP_DRIVER_INPUT_PATH;
+	const inputPath =
+		process.argv[2] || process.env.VULSEEK_ACP_DRIVER_INPUT_PATH;
 	if (!inputPath) {
 		throw new Error("ACP driver input JSONL path is required");
 	}
@@ -531,9 +580,7 @@ const run = async () => {
 			level: "debug",
 			source: "driver",
 			message: "heartbeat",
-		}).catch(
-			() => {},
-		);
+		}).catch(() => {});
 	}, 15_000);
 	heartbeat.unref();
 	const normalizerModule = await import(
@@ -541,7 +588,11 @@ const run = async () => {
 	);
 	const normalizer = normalizerModule.createAgentEventNormalizer({
 		format:
-			initialInput.provider === "claude" ? "claude-code" : "codex",
+			initialInput.provider === "claude"
+				? "claude-code"
+				: initialInput.provider === "pi"
+					? "pi"
+					: "codex",
 	});
 	const sessionIdRef = { current: "" };
 	const snapshots = createSnapshotWriter(activeInput, sessionIdRef);
@@ -555,20 +606,26 @@ const run = async () => {
 			? "claude-agent-acp"
 			: initialInput.provider === "opencode"
 				? "opencode"
-				: "codex-acp");
+				: initialInput.provider === "pi"
+					? "node"
+					: "codex-acp");
 	const adapterArgs =
 		initialInput.adapterArgs ||
 		(initialInput.provider === "opencode" && !initialInput.adapterCommand
 			? ["acp"]
-			: []);
+			: initialInput.provider === "pi" && !initialInput.adapterCommand
+				? ["/opt/vulseek-acp/vulseek-pi-acp.mjs"]
+				: []);
 	const adapterHomeEnv = initialInput.agentHomePathInContainer
 		? initialInput.provider === "claude"
 			? { CLAUDE_CONFIG_DIR: initialInput.agentHomePathInContainer }
 			: initialInput.provider === "opencode"
-					? {
-							XDG_CONFIG_HOME: `${initialInput.agentHomePathInContainer}/.config`,
-							XDG_DATA_HOME: `${initialInput.agentHomePathInContainer}/.local/share`,
-						}
+				? {
+						XDG_CONFIG_HOME: `${initialInput.agentHomePathInContainer}/.config`,
+						XDG_DATA_HOME: `${initialInput.agentHomePathInContainer}/.local/share`,
+					}
+				: initialInput.provider === "pi"
+					? { PI_CODING_AGENT_DIR: initialInput.agentHomePathInContainer }
 					: { CODEX_HOME: initialInput.agentHomePathInContainer }
 		: {};
 	const adapterEnvironment = {
@@ -789,7 +846,8 @@ const run = async () => {
 			const sendPrompt = async (promptTextOrParts, timeoutMs) => {
 				const promptParts = Array.isArray(promptTextOrParts)
 					? promptTextOrParts.filter(
-							(part) => part && typeof part.text === "string" && part.text.trim(),
+							(part) =>
+								part && typeof part.text === "string" && part.text.trim(),
 						)
 					: [{ type: "text", text: String(promptTextOrParts ?? "") }];
 				const promptText = promptParts.map((part) => part.text).join("\n\n");
@@ -871,7 +929,7 @@ const run = async () => {
 				};
 			};
 			const requestPrompt = async (promptTextOrParts, timeoutMs) => {
-				let nextPrompt = promptTextOrParts;
+				const nextPrompt = promptTextOrParts;
 				while (!stopRequested) {
 					promptActive = true;
 					try {
@@ -914,12 +972,12 @@ const run = async () => {
 			if (resolvedGoal.recordFirst && resolvedGoal.recordedInitial) {
 				preservedGoalPrompt = resolvedGoal.recordedInitial;
 			}
-				if (resolvedGoal.resetStatus) {
-					goalSetThisSession = true;
-					lastGoalStatus = null;
-				}
-				const goalCompletion = taskInput.goalEnabled
-					? (() => {
+			if (resolvedGoal.resetStatus) {
+				goalSetThisSession = true;
+				lastGoalStatus = null;
+			}
+			const goalCompletion = taskInput.goalEnabled
+				? (() => {
 						let resolveCompletion;
 						let completed = false;
 						const promise = new Promise((resolve) => {
@@ -937,43 +995,43 @@ const run = async () => {
 							},
 						};
 					})()
-					: null;
-				activeGoalCompletion = goalCompletion;
-				notifyWatchActive = true;
-				const watcher = watchRuntimeNotifies();
-				let response;
-				try {
-					response = await requestPrompt(resolvedGoal.parts, idleTimeoutMs);
-					if (goalCompletion && response.stopReason !== "cancelled") {
-						try {
-							if (!goalCompletion.completed) {
-								await withTimeout(
-									goalCompletion.promise,
-									idleTimeoutMs,
-									async () => {},
-									`Goal did not reach complete after the prompt returned within ${Math.round(idleTimeoutMs / 1000)}s`,
-								);
-							}
-						} catch (error) {
-							await snapshots.immediate("error", {
-								kind: "error",
-								label: "Error",
-								detail: error.message,
-							});
-							await writeTaskEvent(taskInput, {
-								type: "task_done",
-								taskId: taskInput.taskId || null,
-								status: "failed",
-								error: error.message,
-							});
-							throw error;
+				: null;
+			activeGoalCompletion = goalCompletion;
+			notifyWatchActive = true;
+			const watcher = watchRuntimeNotifies();
+			let response;
+			try {
+				response = await requestPrompt(resolvedGoal.parts, idleTimeoutMs);
+				if (goalCompletion && response.stopReason !== "cancelled") {
+					try {
+						if (!goalCompletion.completed) {
+							await withTimeout(
+								goalCompletion.promise,
+								idleTimeoutMs,
+								async () => {},
+								`Goal did not reach complete after the prompt returned within ${Math.round(idleTimeoutMs / 1000)}s`,
+							);
 						}
+					} catch (error) {
+						await snapshots.immediate("error", {
+							kind: "error",
+							label: "Error",
+							detail: error.message,
+						});
+						await writeTaskEvent(taskInput, {
+							type: "task_done",
+							taskId: taskInput.taskId || null,
+							status: "failed",
+							error: error.message,
+						});
+						throw error;
 					}
-				} finally {
-					notifyWatchActive = false;
-					await watcher.stop();
 				}
-				await writeTaskEvent(taskInput, {
+			} finally {
+				notifyWatchActive = false;
+				await watcher.stop();
+			}
+			await writeTaskEvent(taskInput, {
 				type: "task_done",
 				taskId: taskInput.taskId || null,
 				status: response.stopReason === "cancelled" ? "cancelled" : "completed",
@@ -981,12 +1039,12 @@ const run = async () => {
 			});
 			const finalStatus =
 				response.stopReason === "cancelled" ? "cancelled" : "completed";
-				await snapshots.immediate(finalStatus, {
+			await snapshots.immediate(finalStatus, {
 				kind: finalStatus,
-					label: finalStatus === "completed" ? "Completed" : "Cancelled",
-				});
-				activeGoalCompletion = null;
-			};
+				label: finalStatus === "completed" ? "Completed" : "Cancelled",
+			});
+			activeGoalCompletion = null;
+		};
 
 		await runTask(initialInput);
 		while (initialInput.persistent) {
@@ -1017,7 +1075,8 @@ run().catch(async (error) => {
 			type: "log",
 			level: "error",
 			source: "driver",
-			message: error instanceof Error ? error.stack || error.message : String(error),
+			message:
+				error instanceof Error ? error.stack || error.message : String(error),
 		});
 		await appendProtocolEvent(input.stdoutPath, {
 			type: "exit",

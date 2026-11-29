@@ -1,4 +1,4 @@
-export type AgentEventFormat = "codex" | "claude-code";
+export type AgentEventFormat = "codex" | "claude-code" | "pi";
 
 export type NormalizedAgentEvent =
 	| { kind: "thinking"; text: string }

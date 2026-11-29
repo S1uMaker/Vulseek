@@ -174,12 +174,14 @@ const resolveScanJobBaseDir = async (scanJobId: string) => {
 
 const toAgentProvider = (
 	provider?: string | null,
-): "codex" | "claude" | "opencode" =>
+): "codex" | "claude" | "opencode" | "pi" =>
 	provider === "claude_code"
 		? "claude"
 		: provider === "opencode"
 			? "opencode"
-			: "codex";
+			: provider === "pi"
+				? "pi"
+				: "codex";
 
 const resolveTaskAgentProvider = (
 	agentProfile?: { provider?: string | null } | null,
@@ -218,7 +220,7 @@ export type AgentTaskRuntime = {
 	status: string;
 	containerName: string | null;
 	sessionId: string | null;
-	provider: "codex" | "claude" | "opencode";
+	provider: "codex" | "claude" | "opencode" | "pi";
 	baseDir: string;
 	runtimeDir: string;
 	stdoutPath: string;
@@ -258,7 +260,8 @@ export const buildAgentTaskRuntime = async (
 	task: AgentTaskRuntimeSource,
 	baseDirOverride?: string,
 ): Promise<AgentTaskRuntime> => {
-	const baseDir = baseDirOverride ?? (await resolveScanJobBaseDir(task.scanJobId));
+	const baseDir =
+		baseDirOverride ?? (await resolveScanJobBaseDir(task.scanJobId));
 	const runtimeDir = resolveScanStageTaskRuntimeDir(
 		baseDir,
 		task.stageName,

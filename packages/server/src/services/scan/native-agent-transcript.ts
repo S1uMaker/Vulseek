@@ -1,7 +1,11 @@
 import { readdir } from "node:fs/promises";
 import path from "node:path";
 
-export type NativeAgentTranscriptProvider = "codex" | "claude-code" | "opencode";
+export type NativeAgentTranscriptProvider =
+	| "codex"
+	| "claude-code"
+	| "opencode"
+	| "pi";
 
 type FindNativeAgentTranscriptInput = {
 	roots: string[];
@@ -42,6 +46,10 @@ const matchesTranscript = (
 
 	if (provider === "claude-code") {
 		return name === `${threadId}.jsonl`;
+	}
+
+	if (provider === "pi") {
+		return name.endsWith(`_${threadId}.jsonl`);
 	}
 
 	return (

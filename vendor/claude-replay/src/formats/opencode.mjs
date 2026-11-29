@@ -134,3 +134,23 @@ export function parse(text) {
   }
   return turns;
 }
+
+/**
+ * Create an incremental parser for OpenCode JSONL events.
+ */
+export function createIncrementalParser() {
+  let lines = [];
+  return {
+    push(entry) {
+      if (entry && typeof entry === "object") {
+        lines.push(JSON.stringify(entry));
+      }
+    },
+    snapshot() {
+      return parse(lines.join("\n"));
+    },
+    reset() {
+      lines = [];
+    },
+  };
+}

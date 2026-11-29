@@ -40,8 +40,8 @@ import {
 } from "./scan/artifacts/task-artifact-paths";
 import {
 	buildCheckoutToolsStatus,
-	checkoutImageMatchesCurrentTools,
 	type CheckoutToolsDefinition,
+	checkoutImageMatchesCurrentTools,
 	createCheckoutToolsBuildManager,
 	inspectCheckoutToolsImage,
 	inspectRequiredToolsImageReference,
@@ -62,6 +62,10 @@ import {
 } from "./scan/persistence/candidate.repo";
 import { findCandidateByIdWithResultsRepo } from "./scan/persistence/candidate-list.repo";
 import { settleScanJobRepo } from "./scan/persistence/job-settlement.repo";
+import {
+	listMessagesBySourceTaskIdRepo,
+	listProcessedMessageCountsByScanJobRepo,
+} from "./scan/persistence/message.repo";
 import {
 	cancelScanJobRepo,
 	findScanJobByIdRepo,
@@ -94,14 +98,15 @@ import {
 	updateTaskStatusRepo,
 } from "./scan/persistence/task.repo";
 import { readTaskJsonArtifactForTask } from "./scan/persistence/task-artifact-resolver";
-import {
-	listMessagesBySourceTaskIdRepo,
-	listProcessedMessageCountsByScanJobRepo,
-} from "./scan/persistence/message.repo";
 import type {
 	CompiledPipelineDefinition,
 	CompiledStageV3,
 } from "./scan/pipeline/document-v3";
+import { createDownstreamChildIdentity } from "./scan/pipeline/message-dispatch";
+import {
+	asWaitingMessageQueueJob,
+	listAllQueueJobs,
+} from "./scan/pipeline/message-queue";
 import type {
 	AnyStageDefinition,
 	PipelineDefinition,
@@ -135,11 +140,6 @@ import {
 } from "./scan/pipeline/scan-pipeline-schema-contracts";
 import { createStageRuntimeConfig } from "./scan/pipeline/scan-stage-runtime-config";
 import { createStageQueueBinding } from "./scan/pipeline/stage-definition";
-import { createDownstreamChildIdentity } from "./scan/pipeline/message-dispatch";
-import {
-	asWaitingMessageQueueJob,
-	listAllQueueJobs,
-} from "./scan/pipeline/message-queue";
 import {
 	collectDispatchedHuntGoalIds,
 	filterNewHuntInputs,
@@ -158,6 +158,10 @@ import {
 	type RunningTaskStage,
 } from "./scan/running-task-stage";
 import {
+	persistJobAgentHomeTokenUsage,
+	persistTaskAgentHomeTokenUsage,
+} from "./scan/runtime/agent-home-token-usage";
+import {
 	applyCodexRuntimeConfigToml,
 	sanitizeCodexAcpConfigToml,
 } from "./scan/runtime/codex-config-compat";
@@ -165,10 +169,6 @@ import {
 	reconstructTaskInput,
 	reconstructTaskLaunchInput,
 } from "./scan/runtime/reconstruct-task-input";
-import {
-	persistJobAgentHomeTokenUsage,
-	persistTaskAgentHomeTokenUsage,
-} from "./scan/runtime/agent-home-token-usage";
 import {
 	listTaskFileBrowserDirectory,
 	readTaskFileBrowserFile,
@@ -1463,6 +1463,10 @@ const executeCheckoutToolsBuild = async (input: {
 				path.join(tempDir, "vulseek-acp-driver.mjs"),
 			),
 			fs.copyFile(
+				assets.piAcpAdapterPath,
+				path.join(tempDir, "vulseek-pi-acp.mjs"),
+			),
+			fs.copyFile(
 				assets.agentEventsPath,
 				path.join(tempDir, "agent-events.mjs"),
 			),
@@ -2002,10 +2006,7 @@ export const findCheckoutImageStatus = async (
 		const imageToolsVersion = labels?.[SCAN_TOOLS_VERSION_LABEL] || null;
 		return {
 			exists: true,
-			current: checkoutImageMatchesCurrentTools(
-				labels,
-				context.toolsVersion,
-			),
+			current: checkoutImageMatchesCurrentTools(labels, context.toolsVersion),
 			imageTag: context.imageTag,
 			toolsImageTag: context.toolsImageTag,
 			toolsVersion: context.toolsVersion,
@@ -5350,7 +5351,11 @@ export const listScanStageWaitingMessageJobs = async (input: {
 				createdAt: job.timestamp
 					? new Date(job.timestamp).toISOString()
 					: new Date().toISOString(),
-				remove: () => job.remove().then(() => undefined).catch(() => {}),
+				remove: () =>
+					job
+						.remove()
+						.then(() => undefined)
+						.catch(() => {}),
 			},
 		];
 	});
@@ -5362,9 +5367,7 @@ export const removeScanStageMessageJobsByMessageId = async (input: {
 	messageId: string;
 }) => {
 	const jobs = await listScanStageWaitingMessageJobs(input);
-	const matched = jobs.filter(
-		(job) => job.messageId === input.messageId,
-	);
+	const matched = jobs.filter((job) => job.messageId === input.messageId);
 	for (const job of matched) {
 		await job.remove();
 	}
@@ -5448,9 +5451,7 @@ const clearTaskArtifactsForRetry = async (scanJobId: string, task: Task) => {
 			continue;
 		}
 		const entryPath = path.join(taskDirPath, entry.name);
-		await fs
-			.rm(entryPath, { recursive: true, force: true })
-			.catch(() => {});
+		await fs.rm(entryPath, { recursive: true, force: true }).catch(() => {});
 	}
 };
 
