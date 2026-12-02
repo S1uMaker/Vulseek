@@ -3,13 +3,14 @@ import assert from "node:assert/strict";
 import { resolve, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { spawn } from "node:child_process";
-import { writeFileSync, unlinkSync, existsSync } from "node:fs";
+import { writeFileSync, unlinkSync, existsSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir, homedir } from "node:os";
 import { render } from "../src/renderer.mjs";
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const FIXTURE_PATH = resolve(__dirname, "e2e", "fixture.jsonl");
 const HELPER_PATH = join(tmpdir(), `editor-test-helper-${process.pid}.mjs`);
+const TEST_AUTOSAVE_DIR = mkdtempSync(join(tmpdir(), "claude-replay-autosave-"));
 
 let baseUrl;
 
@@ -28,6 +29,10 @@ describe("editor-server API", () => {
 
     child = spawn(process.execPath, [HELPER_PATH], {
       stdio: ["ignore", "pipe", "pipe"],
+      env: {
+        ...process.env,
+        CLAUDE_REPLAY_AUTOSAVE_DIR: TEST_AUTOSAVE_DIR,
+      },
     });
 
     await new Promise((res, rej) => {
@@ -53,6 +58,7 @@ describe("editor-server API", () => {
   after(() => {
     if (child) child.kill();
     try { unlinkSync(HELPER_PATH); } catch { /* ignore */ }
+    try { rmSync(TEST_AUTOSAVE_DIR, { recursive: true, force: true }); } catch { /* ignore */ }
   });
 
   it("GET /api/sessions returns groups array", async () => {
@@ -438,7 +444,7 @@ describe("editor-server API", () => {
       // Verify autosave file exists
       const { createHash } = await import("node:crypto");
       const hash = createHash("sha256").update(tmpFixture).digest("hex").slice(0, 16);
-      const autosaveFile = join(homedir(), ".claude-replay", "autosave", hash + ".json");
+      const autosaveFile = join(TEST_AUTOSAVE_DIR, hash + ".json");
       assert.ok(existsSync(autosaveFile), "autosave file should exist");
 
       // Force a new session by clearing in-memory cache — delete session from server
@@ -457,7 +463,7 @@ describe("editor-server API", () => {
       try {
         const { createHash } = await import("node:crypto");
         const hash = createHash("sha256").update(tmpFixture).digest("hex").slice(0, 16);
-        const f = join(homedir(), ".claude-replay", "autosave", hash + ".json");
+        const f = join(TEST_AUTOSAVE_DIR, hash + ".json");
         if (existsSync(f)) unlinkSync(f);
       } catch {}
     }
@@ -491,7 +497,7 @@ describe("editor-server API", () => {
 
       const { createHash } = await import("node:crypto");
       const hash = createHash("sha256").update(tmpFixture).digest("hex").slice(0, 16);
-      const autosaveFile = join(homedir(), ".claude-replay", "autosave", hash + ".json");
+      const autosaveFile = join(TEST_AUTOSAVE_DIR, hash + ".json");
       assert.ok(existsSync(autosaveFile), "autosave should exist before reset");
 
       // Reset

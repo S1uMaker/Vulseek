@@ -68,7 +68,9 @@ function sessionResponse(id, session, hasEdits, extra = {}) {
 // Autosave
 // ---------------------------------------------------------------------------
 
-const AUTOSAVE_DIR = join(homedir(), ".claude-replay", "autosave");
+const AUTOSAVE_DIR =
+  process.env.CLAUDE_REPLAY_AUTOSAVE_DIR?.trim() ||
+  join(homedir(), ".claude-replay", "autosave");
 const autosaveTimers = new Map(); // sessionId → timeout handle
 
 function autosaveKey(sourcePath) {
