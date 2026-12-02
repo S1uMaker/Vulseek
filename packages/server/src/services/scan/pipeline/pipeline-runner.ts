@@ -1920,7 +1920,7 @@ const runStageTaskLifecycle = async <
 			taskName,
 			stageCtx,
 			prepared: output,
-			output: output.payload,
+			output: output.output,
 			rawOutput,
 		};
 	} catch (error) {
@@ -3849,7 +3849,7 @@ const retryPendingDownstreamDispatches = async <
 		.map((task) => task.taskId);
 	const claimed = await claimNextPendingMessagesForJobRepo(
 		runtime.ctx.scanJobId,
-		{ allowMultipleProducerIds: pollProducerIds },
+		{ allowMultipleSourceTaskIds: pollProducerIds },
 	);
 	for (const output of claimed) {
 		try {
@@ -4115,9 +4115,16 @@ const runJobLoop = async <TPipelineContext extends PipelineContext>(
 
 const startJobRuntime = <TPipelineContext extends PipelineContext>(
 	runtime: JobRuntime<TPipelineContext>,
+	previousCompletion?: Promise<void>,
 ) => {
 	return (async () => {
 		try {
+			if (previousCompletion) {
+				await previousCompletion.catch(() => {});
+			}
+			if (runtime.stopRequested) {
+				return;
+			}
 			await ensureJobAgentHome({
 				projectName: runtime.ctx.projectName,
 				serviceName: runtime.ctx.serviceName,
@@ -4155,7 +4162,7 @@ const ensureJobRuntime = <TPipelineContext extends PipelineContext>(
 	const existing = pipelineSupervisorJobs.get(key) as
 		| JobRuntime<TPipelineContext>
 		| undefined;
-	if (existing) {
+	if (existing && !existing.stopRequested) {
 		logPipelineEvent("runtime.reused", {
 			scanJobId: ctx.scanJobId,
 			pipelineName: pipeline.name,
@@ -4163,6 +4170,7 @@ const ensureJobRuntime = <TPipelineContext extends PipelineContext>(
 		});
 		return existing;
 	}
+	const previousCompletion = existing?.completionPromise;
 
 	validatePipelineRouteConfiguration(pipeline);
 
@@ -4207,8 +4215,9 @@ const ensureJobRuntime = <TPipelineContext extends PipelineContext>(
 		scanJobId: ctx.scanJobId,
 		pipelineName: pipeline.name,
 		runtimeKey: key,
+		replacedStoppingRuntime: Boolean(previousCompletion),
 	});
-	runtime.completionPromise = startJobRuntime(runtime);
+	runtime.completionPromise = startJobRuntime(runtime, previousCompletion);
 	return runtime;
 };
 

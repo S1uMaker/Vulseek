@@ -220,7 +220,7 @@ export const cancelScanJobRepo = async (input: {
 				: await tx
 						.update(messages)
 						.set({
-							dispatchStatus: "failed",
+							status: "failed",
 							errorMessage: "Scan job canceled",
 							updatedAt: now,
 						})

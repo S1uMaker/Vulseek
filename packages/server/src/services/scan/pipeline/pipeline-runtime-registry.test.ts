@@ -4,6 +4,7 @@ import {
 	deletePipelineRuntime,
 	getPipelineRuntimeRegistry,
 	setPipelineRuntime,
+	stopPipelineRuntimesForScanJob,
 } from "./pipeline-runtime-registry";
 
 test("pipeline runtime registry is shared through the process global", () => {
@@ -29,4 +30,26 @@ test("an old runtime cannot remove a replacement runtime", () => {
 
 	assert.strictEqual(getPipelineRuntimeRegistry().get(key), replacement);
 	deletePipelineRuntime(key, replacement);
+});
+
+test("stopping a runtime marks stopRequested and notifies its wake signal", () => {
+	let woken = 0;
+	const runtime = {
+		ctx: { scanJobId: "job-pause-test" },
+		stopRequested: false,
+		wakeSignal: {
+			notify: () => {
+				woken += 1;
+			},
+		},
+	};
+	const key = "full:job-pause-test";
+
+	setPipelineRuntime(key, runtime);
+	const stopped = stopPipelineRuntimesForScanJob("job-pause-test");
+
+	assert.equal(stopped, 1);
+	assert.equal(runtime.stopRequested, true);
+	assert.equal(woken, 1);
+	deletePipelineRuntime(key, runtime);
 });

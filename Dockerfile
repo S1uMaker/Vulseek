@@ -87,6 +87,9 @@ COPY --from=build /usr/src/app/agents/skills ./agents/skills
 COPY --from=build /usr/src/app/agents/cache-schema ./agents/cache-schema
 COPY --from=build /usr/src/app/agents/mcp ./agents/mcp
 COPY --from=build /usr/src/app/agents/codex-config.toml ./agents/codex-config.toml
+COPY --from=build /usr/src/app/packages/server/src/services/scan/pipeline/definitions ./scan-pipeline/pipeline/definitions
+COPY --from=build /usr/src/app/packages/server/src/services/scan/prompts ./scan-pipeline/prompts
+ENV VULSEEK_SCAN_PIPELINE_DEFINITIONS_PATH=/app/scan-pipeline
 
 EXPOSE 3000
 CMD [ "pnpm", "start" ]

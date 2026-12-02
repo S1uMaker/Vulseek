@@ -42,9 +42,16 @@ services:
       - "3000:3000"
     env_file:
       - .env
+    environment:
+      # Container-side mount point for scan artifacts (allows VULSEEK_DATA_DIR /
+      # VULSEEK_SCAN_CONTEXT_HOST_PATH on the host to be any path).
+      VULSEEK_SCAN_CONTEXT_APP_PATH: /srv/vulseek-data
     volumes:
       # The app creates scanning agent containers through the host docker.
       - /var/run/docker.sock:/var/run/docker.sock
+      # Persist /etc/vulseek (SSH keys, app checkouts, certificates, logs)
+      # across container rebuilds.
+      - vulseek-data:/etc/vulseek
       # Scan artifacts directory: the same host path is shared between the app
       # container and the agent containers.
       - ${VULSEEK_DATA_DIR:-/srv/vulseek-data}:/srv/vulseek-data
@@ -57,3 +64,4 @@ services:
 volumes:
   postgres-data:
   redis-data:
+  vulseek-data:

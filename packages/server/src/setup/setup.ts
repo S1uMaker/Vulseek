@@ -27,13 +27,22 @@ export const initializeNetwork = async () => {
 	const networkInitialized = await dockerNetworkInitialized();
 	if (networkInitialized) {
 		console.log("Network is already initilized");
-	} else {
-		docker.createNetwork({
+		return;
+	}
+	const swarmInitialized = await dockerSwarmInitialized();
+	const driver = swarmInitialized ? "overlay" : "bridge";
+	try {
+		await docker.createNetwork({
 			Attachable: true,
 			Name: "vulseek-network",
-			Driver: "overlay",
+			Driver: driver,
 		});
-		console.log("Network was initilized");
+		console.log(`Network was initilized (${driver})`);
+	} catch (error) {
+		console.warn(
+			"[setup] Failed to create vulseek-network; continuing startup:",
+			error instanceof Error ? error.message : String(error),
+		);
 	}
 };
 

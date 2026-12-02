@@ -21,7 +21,9 @@
 		"**/dist",
 		"tsup.ts",
 		"src/services/dockerfiles/vulseek-acp-driver.mjs",
-		"src/services/dockerfiles/vulseek-acp-driver.test.mjs"
+		"src/services/dockerfiles/vulseek-acp-driver.test.mjs",
+		"src/services/dockerfiles/vulseek-pi-acp.mjs",
+		"src/services/dockerfiles/vulseek-pi-acp.test.mjs"
 	],
 	"tsc-alias": {
 		"resolveFullPaths": true,

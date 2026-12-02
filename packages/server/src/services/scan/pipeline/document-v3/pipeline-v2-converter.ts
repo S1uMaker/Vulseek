@@ -152,14 +152,14 @@ const convertStage = (
 			disableable: stage.disableable,
 			goal: stage.goal,
 			...(stage.goalPreserving ? { goalPreserving: true } : {}),
-				runtime: {
-					kind: "agent",
-					...(runtimeConfig?.agentProfile
-						? { agentProfileId: runtimeConfig.agentProfile }
-						: {}),
-					...(runtimeConfig?.goalSession
-						? { goalSession: runtimeConfig.goalSession }
-						: {}),
+			runtime: {
+				kind: "agent",
+				...(runtimeConfig?.agentProfile
+					? { agentProfileId: runtimeConfig.agentProfile }
+					: {}),
+				...(runtimeConfig?.goalSession
+					? { goalSession: runtimeConfig.goalSession }
+					: {}),
 				...(runtimeConfig?.persistent != null
 					? { persistent: runtimeConfig.persistent }
 					: {}),
@@ -175,9 +175,7 @@ const convertStage = (
 					: {}),
 				...(runtimeConfig?.mcp?.length ? { mcp: runtimeConfig.mcp } : {}),
 				prompt: runtimeConfig?.prompt ?? "",
-				...(runtimeConfig?.inputDelivery
-					? { inputDelivery: runtimeConfig.inputDelivery }
-					: {}),
+				inputDelivery: runtimeConfig?.inputDelivery ?? "prompt",
 				...(runtimeConfig?.pollPrompt
 					? { pollPrompt: runtimeConfig.pollPrompt }
 					: {}),
@@ -199,9 +197,10 @@ const convertStage = (
 			},
 			...(stage.inputSchema
 				? {
-						inputSchema: rewriter.rewriteRefsDeep(
-							stage.inputSchema,
-						) as Record<string, unknown>,
+						inputSchema: rewriter.rewriteRefsDeep(stage.inputSchema) as Record<
+							string,
+							unknown
+						>,
 					}
 				: {}),
 			...(stage.outputSchema
@@ -239,9 +238,10 @@ const convertEdge = (
 	artifacts: edge.artifacts,
 	...(edge.outputSchema
 		? {
-				outputSchema: rewriter.rewriteRefsDeep(
-					edge.outputSchema,
-				) as Record<string, unknown>,
+				outputSchema: rewriter.rewriteRefsDeep(edge.outputSchema) as Record<
+					string,
+					unknown
+				>,
 			}
 		: {}),
 	...(edge.route ? { route: edge.route } : {}),

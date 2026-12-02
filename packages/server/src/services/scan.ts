@@ -19,6 +19,7 @@ import { findComposeById } from "./compose";
 import { resolveDatasetTrialRuntime } from "./dataset";
 import { buildTaskAgentProfileSnapshot } from "./scan/agent-profile-snapshot";
 import { findCandidateTaskLineage } from "./scan/api/candidate-records";
+import { cancelOpenScanJobTasks } from "./scan/api/tasks";
 import {
 	type Analysis,
 	analysisFeedbackEnvelopeSchema,
@@ -5136,12 +5137,22 @@ const runTobGoalScan = async (
 };
 
 const startScanPipelineRuntimeForExistingQueues = async (scanJobId: string) => {
-	await runPipelineFromSnapshot(scanJobId, { enqueueInitialRootTask: false });
+	const existingTasks = await listTasksByScanJobIdRepo(scanJobId);
+	await runPipelineFromSnapshot(scanJobId, {
+		enqueueInitialRootTask: existingTasks.length === 0,
+		awaitCompletion: false,
+	});
 };
 
 export const pauseScanJob = async (scanJobId: string) => {
 	const scanJob = await findScanJobByIdRepo(scanJobId);
-	if (scanJob.status === "canceled" || scanJob.status === "finished") {
+	if (
+		scanJob.status === "canceled" ||
+		scanJob.status === "finished" ||
+		scanJob.status === "partially_finished" ||
+		scanJob.status === "failed" ||
+		scanJob.status === "finalizing"
+	) {
 		throw new TRPCError({
 			code: "BAD_REQUEST",
 			message: "Only pending or running scan jobs can be paused",
@@ -5220,14 +5231,10 @@ const loadCompiledPipelineSnapshot = (scanJob: ScanJob) => {
  */
 const runPipelineFromSnapshot = async (
 	scanJobId: string,
-	options?: { enqueueInitialRootTask?: boolean },
+	options?: { enqueueInitialRootTask?: boolean; awaitCompletion?: boolean },
 ) => {
 	const enqueueInitialRootTask = options?.enqueueInitialRootTask ?? true;
-	const awaitCompletion = options
-		? "awaitCompletion" in options && options.awaitCompletion === false
-			? false
-			: true
-		: true;
+	const awaitCompletion = options?.awaitCompletion ?? true;
 	await assertScanJobNotCancelled(scanJobId);
 	console.log(
 		"[scan-v3]",
@@ -5250,7 +5257,46 @@ const runPipelineFromSnapshot = async (
 		if (awaitCompletion) {
 			await runPipeline(pipeline, context);
 		} else {
-			startPipelineRuntime(pipeline, context);
+			const runtime = startPipelineRuntime(pipeline, context);
+			void runtime.completionPromise.catch(async (error) => {
+				if (
+					error instanceof Error &&
+					error.name === "ScanJobCancelledError"
+				) {
+					return;
+				}
+				const message =
+					error instanceof Error ? error.message : String(error);
+				console.log(
+					"[scan-v3]",
+					JSON.stringify({
+						event: "runPipelineFromSnapshot.background_failed",
+						scanJobId,
+						errorMessage: message,
+					}),
+				);
+				try {
+					const latest = await findScanJobByIdRepo(scanJobId);
+					if (latest.status === "canceled" || latest.status === "paused") {
+						return;
+					}
+					await transitionScanJobStatusRepo({
+						scanJobId,
+						from: ["pending", "running"],
+						to: "failed",
+						errorMessage: message,
+					});
+					await cancelOpenScanJobTasks(scanJobId, message);
+				} catch (cleanupError) {
+					console.warn(
+						"[scan-v3] background failure cleanup failed",
+						JSON.stringify({
+							scanJobId,
+							error: String(cleanupError),
+						}),
+					);
+				}
+			});
 		}
 	} catch (error) {
 		console.log(
@@ -5955,7 +6001,7 @@ export const startCandidateVerification = async (
 		latestAnalysisTask.taskId,
 	);
 	const finalAnalysis = finalAnalysisSchema.safeParse(
-		latestAnalysisOutputs.at(-1)?.output,
+		latestAnalysisOutputs.at(-1)?.payload,
 	);
 	if (!analyzeFindingStageInput || !finalAnalysis.success) {
 		throw new TRPCError({

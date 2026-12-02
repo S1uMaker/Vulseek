@@ -21,27 +21,22 @@ export const serializeMessageQueueJob = (job: MessageQueueJob) =>
 
 export const QUEUE_JOB_PAGE_SIZE = 200;
 
-export const listAllQueueJobs = async <T>(
+export const listAllQueueJobs = async <T, TState extends string = string>(
 	queue: {
 		getJobs(
-			types: string[],
+			types: TState[],
 			start?: number,
 			end?: number,
 			asc?: boolean,
 		): Promise<T[]>;
 	},
-	states: string[],
+	states: TState[],
 	pageSize = QUEUE_JOB_PAGE_SIZE,
 ) => {
 	const jobs: T[] = [];
 	let start = 0;
 	for (;;) {
-		const page = await queue.getJobs(
-			states,
-			start,
-			start + pageSize - 1,
-			true,
-		);
+		const page = await queue.getJobs(states, start, start + pageSize - 1, true);
 		jobs.push(...page);
 		if (page.length < pageSize) {
 			break;
@@ -63,8 +58,7 @@ const parseMessageQueueRecord = (
 	) {
 		return null;
 	}
-	const itemIndex =
-		typeof record.itemIndex === "number" ? record.itemIndex : 0;
+	const itemIndex = typeof record.itemIndex === "number" ? record.itemIndex : 0;
 	return {
 		type: "message",
 		messageId: record.messageId,
