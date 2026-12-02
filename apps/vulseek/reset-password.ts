@@ -7,11 +7,10 @@
  *
  * Usage: pnpm exec tsx -r dotenv/config reset-password.ts   (from apps/vulseek)
  */
-import { eq } from "drizzle-orm";
-import { auth, findAdmin } from "@vulseek/server";
+import { auth, findAdmin, generateRandomPassword } from "@vulseek/server";
 import { db } from "@vulseek/server/db";
 import { verification } from "@vulseek/server/db/schema";
-import { generateRandomPassword } from "@vulseek/server";
+import { and, desc, eq, like } from "drizzle-orm";
 
 const RESET_PREFIX = "reset-password:";
 
@@ -29,7 +28,11 @@ async function main() {
 		}),
 	);
 	if (forgetResponse.status !== 200) {
-		console.log("forget-password failed:", forgetResponse.status);
+		console.log(
+			"forget-password failed:",
+			forgetResponse.status,
+			await forgetResponse.text(),
+		);
 		process.exit(1);
 	}
 
@@ -37,9 +40,13 @@ async function main() {
 		.select()
 		.from(verification)
 		.where(
-			// identifier = "reset-password:<token>"; value = the user id
-			eq(verification.value, admin.userId),
+			and(
+				// identifier = "reset-password:<token>"; value = the user id
+				eq(verification.value, admin.userId),
+				like(verification.identifier, `${RESET_PREFIX}%`),
+			),
 		)
+		.orderBy(desc(verification.createdAt))
 		.limit(1);
 	const token = row?.identifier.startsWith(RESET_PREFIX)
 		? row.identifier.slice(RESET_PREFIX.length)
@@ -61,7 +68,11 @@ async function main() {
 		}),
 	);
 	if (resetResponse.status !== 200) {
-		console.log("reset-password failed:", resetResponse.status);
+		console.log(
+			"reset-password failed:",
+			resetResponse.status,
+			await resetResponse.text(),
+		);
 		process.exit(1);
 	}
 

@@ -87,7 +87,11 @@ void app.prepare().then(async () => {
 		}
 
 		server.listen(PORT, HOST);
-		console.log(`Server Started on: http://${HOST}:${PORT}`);
+		const displayHost =
+			HOST === "0.0.0.0" || HOST === "::" ? "localhost" : HOST;
+		console.log(
+			`Server Started on: http://${displayHost}:${PORT} (listening on ${HOST}:${PORT})`,
+		);
 		if (!IS_CLOUD) {
 			console.log("Starting Deployment Worker");
 			const { deploymentWorker } = await import("./queues/deployments-queue");

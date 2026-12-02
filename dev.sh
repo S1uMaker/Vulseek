@@ -37,6 +37,23 @@ REDIS_SERVICE="vulseek-redis"
 REDIS_PORT=26379
 REDIS_VOLUME="redis-data-volume"
 
+resolve_app_port() {
+	if [ -n "${PORT:-}" ]; then
+		echo "$PORT"
+		return
+	fi
+	if [ -f "apps/vulseek/.env" ]; then
+		local env_port
+		env_port=$(grep -E '^PORT=' apps/vulseek/.env | tail -1 | cut -d= -f2- | tr -d '"'\''[:space:]')
+		if [ -n "$env_port" ]; then
+			echo "$env_port"
+			return
+		fi
+	fi
+	echo "3000"
+}
+APP_PORT="$(resolve_app_port)"
+
 service_exists() {
 	docker service inspect "$1" >/dev/null 2>&1
 }
@@ -130,16 +147,22 @@ cmd_start() {
 
 cmd_up() {
 	ensure_deps
-	if port_ok 3000; then
-		echo -e "${RED}❌ Port 3000 is already in use — a stale dev server?${NC}"
+	if port_ok "$APP_PORT"; then
+		echo -e "${RED}❌ Port ${APP_PORT} is already in use — a stale dev server?${NC}"
 		echo -e "${YELLOW}   Run: pkill -f \"server/server.ts\"  then retry ./dev.sh up${NC}"
 		exit 1
 	fi
 	echo ""
 	echo -e "${GREEN}🚀 Starting the app (Ctrl+C stops it; './dev.sh stop' afterwards closes dependencies)${NC}"
+	echo -e "${GREEN}🌐 Local:   http://localhost:${APP_PORT}${NC}"
+	local wsl_ip
+	wsl_ip=$(hostname -I 2>/dev/null | awk '{print $1}')
+	if [ -n "$wsl_ip" ]; then
+		echo -e "${GREEN}🌐 Network: http://${wsl_ip}:${APP_PORT}${NC}"
+	fi
 	# exec replaces this script with tsx: no intermediate shell survives, and
 	# the whole chain stays in the terminal's foreground process group — so a
-	# single Ctrl+C reaps tsx AND the node child (no orphaned port 3000).
+	# single Ctrl+C reaps tsx AND the node child (no orphaned port).
 	cd apps/vulseek
 	exec node_modules/.bin/tsx -r dotenv/config ./server/server.ts --project tsconfig.server.json
 }
@@ -172,9 +195,9 @@ cmd_status() {
 	done
 	echo "--- dev server ---"
 	if pgrep -f "server/server.ts" >/dev/null 2>&1; then
-		echo "running (http://localhost:3000)"
+		echo "running (http://localhost:${APP_PORT})"
 	else
-		echo "not running (cd ~/fuzz/Vulseek && pnpm run vulseek:dev)"
+		echo "not running (cd ~/fuzz/Vulseek && ./dev.sh up)"
 	fi
 }
 
