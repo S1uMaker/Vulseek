@@ -1,13 +1,13 @@
 #!/bin/bash
-# Manage the bare-metal dev dependency services (vulseek-postgres / vulseek-redis / vulseek-traefik).
+# Manage the bare-metal dev dependency services (vulseek-postgres / vulseek-redis).
 #
 # Usage:
 #   ./dev.sh up       One command: dependencies + the app in the foreground.
 #                     Ctrl+C stops the app; './dev.sh stop' closes dependencies.
 #   ./dev.sh start    Dependencies only (scale=1 when the service definition
 #                     exists, create it otherwise)
-#   ./dev.sh stop     Stop dependencies (scale=0 + stop traefik; service
-#                     definitions and data volumes are kept)
+#   ./dev.sh stop     Stop dependencies (scale=0; service definitions and data
+#                     volumes are kept)
 #   ./dev.sh status   Show current state
 #
 # Notes:
@@ -36,7 +36,6 @@ PG_PASSWORD="amukds4wi9001583845717ad2" # dev-only, same as .env.example
 REDIS_SERVICE="vulseek-redis"
 REDIS_PORT=26379
 REDIS_VOLUME="redis-data-volume"
-TRAEFIK_CONTAINER="vulseek-traefik"
 
 service_exists() {
 	docker service inspect "$1" >/dev/null 2>&1
@@ -107,12 +106,6 @@ port_ok() {
 ensure_deps() {
 	start_one "$PG_SERVICE" create_postgres
 	start_one "$REDIS_SERVICE" create_redis
-	if docker inspect "$TRAEFIK_CONTAINER" >/dev/null 2>&1; then
-		docker start "$TRAEFIK_CONTAINER" >/dev/null
-		echo -e "${GREEN}✅ $TRAEFIK_CONTAINER${NC}"
-	else
-		echo -e "${YELLOW}⚠️  Container $TRAEFIK_CONTAINER does not exist, skipping${NC}"
-	fi
 
 	for spec in "$PG_SERVICE:$PG_PORT" "$REDIS_SERVICE:$REDIS_PORT"; do
 		local name="${spec%%:*}" port="${spec##*:}"
@@ -160,10 +153,6 @@ cmd_stop() {
 			echo -e "${YELLOW}⚠️  $name does not exist, skipping${NC}"
 		fi
 	done
-	if docker inspect "$TRAEFIK_CONTAINER" >/dev/null 2>&1; then
-		docker stop "$TRAEFIK_CONTAINER" >/dev/null
-		echo -e "${GREEN}⏹️  $TRAEFIK_CONTAINER${NC}"
-	fi
 	echo -e "${GREEN}✅ Dependencies stopped (service definitions and volumes kept; 'start' restores them)${NC}"
 }
 
@@ -171,7 +160,7 @@ cmd_status() {
 	echo "--- swarm services ---"
 	docker service ls 2>/dev/null | grep -E "vulseek-(postgres|redis)" || echo "(postgres/redis services not created)"
 	echo "--- containers ---"
-	docker ps -a --format '{{.Names}}\t{{.Status}}' | grep -E "vulseek-(postgres|redis|traefik)" | sed 's/\.[0-9]*\.[a-z0-9]*\t/\t/' || echo "(no related containers)"
+	docker ps -a --format '{{.Names}}\t{{.Status}}' | grep -E "vulseek-(postgres|redis)" | sed 's/\.[0-9]*\.[a-z0-9]*\t/\t/' || echo "(no related containers)"
 	echo "--- host ports ---"
 	for spec in "postgres:$PG_PORT" "redis:$REDIS_PORT"; do
 		local label="${spec%%:*}" port="${spec##*:}"

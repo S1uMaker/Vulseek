@@ -10,11 +10,9 @@ WORKDIR /usr/src/app
 
 RUN apt-get update && apt-get install -y python3 make g++ git python3-pip pkg-config libsecret-1-dev && rm -rf /var/lib/apt/lists/*
 
-RUN mkdir -p apps/api apps/vulseek apps/schedules packages/server packages/server/src/services/dockerfiles packages/trpc-openapi vendor/claude-replay
+RUN mkdir -p apps/vulseek packages/server packages/server/src/services/dockerfiles packages/trpc-openapi vendor/claude-replay
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
-COPY apps/api/package.json ./apps/api/package.json
 COPY apps/vulseek/package.json ./apps/vulseek/package.json
-COPY apps/schedules/package.json ./apps/schedules/package.json
 COPY packages/server/package.json ./packages/server/package.json
 COPY packages/trpc-openapi/package.json ./packages/trpc-openapi/package.json
 COPY vendor/claude-replay/package.json ./vendor/claude-replay/package.json
@@ -42,27 +40,12 @@ ENV NODE_ENV=production
 
 RUN apt-get update && apt-get install -y curl unzip zip apache2-utils iproute2 rsync git-lfs && git lfs install && rm -rf /var/lib/apt/lists/*
 
-# Install docker
-RUN curl -fsSL https://get.docker.com -o get-docker.sh && sh get-docker.sh && rm get-docker.sh && curl https://rclone.org/install.sh | bash
-
-# Install Nixpacks and tsx
-# | VERBOSE=1 VERSION=1.21.0 bash
-
-ARG NIXPACKS_VERSION=1.39.0
-RUN curl -sSL https://nixpacks.com/install.sh -o install.sh \
-    && chmod +x install.sh \
-    && ./install.sh \
+# Install docker CLI and runtime utilities
+RUN curl -fsSL https://get.docker.com -o get-docker.sh && sh get-docker.sh && rm get-docker.sh \
     && pnpm install -g tsx \
     && npm install -g ccusage@20.0.20 \
     && command -v ccusage >/dev/null \
     && ccusage --help >/dev/null
-
-# Install Railpack
-ARG RAILPACK_VERSION=0.2.2
-RUN curl -sSL https://railpack.com/install.sh | bash
-
-# Install buildpacks
-COPY --from=buildpacksio/pack:0.35.0 /usr/local/bin/pack /usr/local/bin/pack
 
 # Copy only the necessary files after installing runtime tools so app edits reuse
 # the expensive tool-install layers.

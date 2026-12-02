@@ -85,7 +85,7 @@ pnpm vitest __test__/compose/                     # Watch mode for a directory
 
 ### Dependency services (`dev.sh`)
 
-The app itself always runs on the host via `pnpm run vulseek:dev`; only the dependencies (PostgreSQL, Redis, Traefik) are Docker Swarm services. `./dev.sh` manages exactly those — nothing here occupies port 3000:
+The app itself always runs on the host via `pnpm run vulseek:dev`; only the dependencies (PostgreSQL, Redis) are Docker Swarm services. `./dev.sh` manages exactly those — nothing here occupies port 3000:
 
 ```bash
 ./dev.sh up       # dependencies + the app in the foreground (Ctrl+C stops
@@ -93,14 +93,13 @@ The app itself always runs on the host via `pnpm run vulseek:dev`; only the depe
 ./dev.sh start    # dependencies only (scale=1 when the service definition
                   # exists, create it otherwise); waits for healthy and
                   # verifies host ports
-./dev.sh stop     # scale=0 + stop traefik (service definitions and data
-                  # volumes are kept)
+./dev.sh stop     # scale=0 (service definitions and data volumes are kept)
 ./dev.sh status   # services / containers / host ports / dev server
 ```
 
 The script never runs `docker service rm`, so data survives stop/start cycles.
 
-`run.sh` is the separate manager for the released GHCR image (`vulseek-*-release` services, ports 33000/35432/36379). Development scan artifacts live under `./vulseek-data-dev`; release uses `./vulseek-data-release`. Override with `VULSEEK_SCAN_CONTEXT_HOST_PATH`.
+Development scan artifacts live under `./vulseek-data-dev`; server deployment uses `deploy/docker-compose.yml` (see `DEPLOY.md`). Override with `VULSEEK_SCAN_CONTEXT_HOST_PATH`.
 
 ### Bare-metal dev on this machine (WSL2 + Docker Desktop)
 
@@ -108,7 +107,7 @@ Real connection strings live in `apps/vulseek/.env` (gitignored): postgres `loca
 
 Windows Hyper-V dynamic port exclusions shift across reboots and can swallow fixed ports — postgres 5432 → 25432 and redis 6379 → 26379 both happened on this host. If a port refuses connections from the host while its container is healthy, check `netsh.exe interface ipv4 show excludedportrange protocol=tcp` and republish on a port outside the excluded ranges.
 
-After a machine reboot the swarm services come back on their own (desired state), and traefik has a restart policy — usually only the dev server needs starting.
+After a machine reboot the swarm services come back on their own (desired state) — usually only the dev server needs starting.
 
 ## Architecture
 
@@ -116,29 +115,24 @@ After a machine reboot the swarm services come back on their own (desired state)
 
 ```
 apps/
-├── vulseek/          # Main app (Next.js frontend + tRPC API + BullMQ workers)
-├── api/              # Deployment API service (Hono + Inngest, event-driven)
-├── monitoring/       # Monitoring service (Go + Fiber)
-└── schedules/        # Scheduling service (Hono + BullMQ, cron backups)
+└── vulseek/          # Main app (Next.js frontend + tRPC API + BullMQ workers)
 
 packages/
-└── server/           # @vulseek/server — business logic, DB schemas, scan pipeline, builders
+├── server/           # @vulseek/server — business logic, DB schemas, scan pipeline, builders
+└── trpc-openapi/     # OpenAPI adapter for tRPC
+
+vendor/
+└── claude-replay/    # Vendored agent transcript parser & replay engine
 
 agents/
 └── skills/           # AI agent skill definitions (Markdown) for each scan stage
 ```
 
-### Microservices Detail
-
-- **`apps/api`** — Hono REST service. Receives deployment requests and dispatches them via Inngest (event-driven, concurrency 1 per serverId, supports cancellation, no retries).
-- **`apps/monitoring`** — **Go** (Fiber HTTP) service. Collects system/container metrics on configurable intervals, stores in embedded DB, sends threshold-violation callbacks to Vulseek.
-- **`apps/schedules`** — Hono REST service. Manages cron-scheduled backup jobs via BullMQ repeatable jobs (3 workers × 100 concurrency).
-
 ### Server Entrypoints
 
 - **Dev**: `apps/vulseek/server/server.ts` (run via `tsx`)
 - **Prod**: `apps/vulseek/dist/server.mjs` (built via esbuild)
-- Startup sequence: Next.js → WebSocket server → (self-hosted: Traefik config, network, cron, BullMQ workers, auto-delta-scan)
+- Startup sequence: Next.js → WebSocket server → (self-hosted: directories, network, migrations, pipeline seeding, cron, BullMQ workers, auto-delta-scan)
 
 ### API Layer (tRPC)
 

@@ -199,33 +199,11 @@ export const SearchCommand = () => {
 										if (!router) {
 											return;
 										}
-										router.push("/dashboard/traefik");
-										setOpen(false);
-									}}
-								>
-									Traefik
-								</CommandItem>
-								<CommandItem
-									onSelect={() => {
-										if (!router) {
-											return;
-										}
 										router.push("/dashboard/docker");
 										setOpen(false);
 									}}
 								>
 									Docker
-								</CommandItem>
-								<CommandItem
-									onSelect={() => {
-										if (!router) {
-											return;
-										}
-										router.push("/dashboard/requests");
-										setOpen(false);
-									}}
-								>
-									Requests
 								</CommandItem>
 							</>
 						)}

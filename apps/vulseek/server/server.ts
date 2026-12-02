@@ -1,8 +1,5 @@
 import http from "node:http";
 import {
-	createDefaultMiddlewares,
-	createDefaultServerTraefikConfig,
-	createDefaultTraefikConfig,
 	IS_CLOUD,
 	initCancelDeployments,
 	initCronJobs,
@@ -52,10 +49,7 @@ void app.prepare().then(async () => {
 
 		if (process.env.NODE_ENV === "production" && !IS_CLOUD) {
 			setupDirectories();
-			createDefaultMiddlewares();
 			await initializeNetwork();
-			createDefaultTraefikConfig();
-			createDefaultServerTraefikConfig();
 			await migration();
 			await syncContainerEnvironmentSettingToProcess();
 			await initCronJobs();

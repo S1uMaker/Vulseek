@@ -1,7 +1,5 @@
 packages:
-  - "apps/api"
   - "apps/vulseek"
-  - "apps/schedules"
   - "packages/server"
   - "packages/trpc-openapi"
   - "vendor/claude-replay"
