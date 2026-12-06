@@ -19,6 +19,8 @@
 
 const CLUSTER_LINE_WINDOW = 2;
 const CLUSTER_MIN_JACCARD = 0.5;
+const CLUSTER_MIN_OVERLAP = 0.67;
+const CLUSTER_MIN_OVERLAP_TOKENS = 2;
 
 const CLUSTER_TOKEN_STOPWORDS = new Set([
 	"the",
@@ -67,7 +69,10 @@ const readLine = (value: unknown): number | null => {
 	return null;
 };
 
-/** The candidate object rides in the edge input as `candidate`/`candidatePath`. */
+const looksLikeCandidateRecord = (record: Record<string, unknown>) =>
+	"filePath" in record || "line" in record || "vulnerabilityType" in record;
+
+/** The candidate object rides in the edge input as `candidate`/`candidatePath` (or directly). */
 export const readCandidateObject = (
 	input: unknown,
 ): Record<string, unknown> | null => {
@@ -75,7 +80,22 @@ export const readCandidateObject = (
 	for (const key of ["candidate", "candidatePath"]) {
 		if (isRecord(input[key])) return input[key];
 	}
-	if (isRecord(input.input)) return readCandidateObject(input.input);
+	if (isRecord(input.input)) {
+		const nested = readCandidateObject(input.input);
+		if (nested) return nested;
+	}
+	if (looksLikeCandidateRecord(input)) return input;
+	return null;
+};
+
+/** Reads the candidate artifact container path when `candidatePath` is a path string. */
+export const readCandidateArtifactPath = (input: unknown): string | null => {
+	if (!isRecord(input)) return null;
+	for (const key of ["candidatePath", "candidate"]) {
+		const candidatePath = readTrimmedString(input[key]);
+		if (candidatePath) return candidatePath;
+	}
+	if (isRecord(input.input)) return readCandidateArtifactPath(input.input);
 	return null;
 };
 
@@ -111,26 +131,38 @@ const toCluster = (
 	};
 };
 
-const jaccardAtLeast = (a: Set<string>, b: Set<string>, threshold: number) => {
+export const toCandidateCluster = (input: unknown): CandidateCluster | null => {
+	const candidate = readCandidateObject(input);
+	if (!candidate) return null;
+	return toCluster(candidate);
+};
+
+const tokensSimilar = (a: Set<string>, b: Set<string>) => {
 	const union = new Set([...a, ...b]).size;
 	if (union === 0) return false;
 	const intersection = [...a].filter((token) => b.has(token)).length;
-	return intersection / union >= threshold;
+	if (intersection / union >= CLUSTER_MIN_JACCARD) return true;
+	const minSize = Math.min(a.size, b.size);
+	return (
+		minSize >= CLUSTER_MIN_OVERLAP_TOKENS &&
+		intersection / minSize >= CLUSTER_MIN_OVERLAP
+	);
 };
 
-const sameCluster = (a: CandidateCluster, b: CandidateCluster) =>
+export const sameCandidateCluster = (
+	a: CandidateCluster,
+	b: CandidateCluster,
+) =>
 	a.filePath === b.filePath &&
 	Math.abs(a.line - b.line) <= CLUSTER_LINE_WINDOW &&
-	jaccardAtLeast(a.tokens, b.tokens, CLUSTER_MIN_JACCARD);
+	tokensSimilar(a.tokens, b.tokens);
 
 export const collectDispatchedCandidateClusters = (
 	inputs: Array<{ input?: unknown }>,
 ): CandidateCluster[] => {
 	const clusters: CandidateCluster[] = [];
 	for (const item of inputs) {
-		const candidate = readCandidateObject(item?.input);
-		if (!candidate) continue;
-		const cluster = toCluster(candidate);
+		const cluster = toCandidateCluster(item?.input);
 		if (cluster) clusters.push(cluster);
 	}
 	return clusters;
@@ -140,13 +172,9 @@ export const isDuplicateCandidateCluster = (
 	candidate: unknown,
 	dispatched: CandidateCluster[],
 ): boolean => {
-	const candidateObject = isRecord(candidate)
-		? candidate
-		: readCandidateObject(candidate);
-	if (!candidateObject) return false;
-	const cluster = toCluster(candidateObject);
+	const cluster = toCandidateCluster(candidate);
 	if (!cluster) return false;
-	return dispatched.some((existing) => sameCluster(cluster, existing));
+	return dispatched.some((existing) => sameCandidateCluster(cluster, existing));
 };
 
 export const filterDuplicateCandidateClusters = (
@@ -157,11 +185,10 @@ export const filterDuplicateCandidateClusters = (
 	const kept: unknown[] = [];
 	let droppedCount = 0;
 	for (const input of inputs) {
-		const candidate = isRecord(input) ? input : readCandidateObject(input);
-		const cluster = candidate ? toCluster(candidate) : null;
+		const cluster = toCandidateCluster(input);
 		if (
 			cluster &&
-			clusters.some((existing) => sameCluster(cluster, existing))
+			clusters.some((existing) => sameCandidateCluster(cluster, existing))
 		) {
 			droppedCount += 1;
 			continue;

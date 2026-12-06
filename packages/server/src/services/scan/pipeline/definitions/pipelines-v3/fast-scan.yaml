@@ -1,0 +1,1497 @@
+version: 3
+name: fast-scan-programmatic
+supportedTargets:
+  - project
+  - evaluation
+root: repository-profile
+limits:
+  maxTasks: 10000
+  maxDurationSeconds: 86400
+schemas:
+  null-stage-input:
+    type: "null"
+  scan-job-snapshot:
+    type: object
+    required:
+      - scanJobId
+    additionalProperties: true
+    properties:
+      scanJobId:
+        type: string
+  evidence:
+    type: object
+    required:
+      - id
+      - kind
+      - summary
+      - filePath
+      - line
+      - symbol
+      - command
+      - artifactPath
+      - observation
+      - supports
+      - contradicts
+      - confidenceImpact
+    additionalProperties: false
+    properties:
+      id:
+        type: string
+      kind:
+        enum:
+          - code
+          - runtime
+          - fuzz
+          - negative
+          - assumption
+          - external
+      summary:
+        type: string
+      filePath:
+        type:
+          - string
+          - "null"
+      line:
+        type:
+          - integer
+          - "null"
+      symbol:
+        type:
+          - string
+          - "null"
+      command:
+        type:
+          - string
+          - "null"
+      artifactPath:
+        type:
+          - string
+          - "null"
+      observation:
+        type:
+          - string
+          - "null"
+      supports:
+        type: array
+        items:
+          type: string
+      contradicts:
+        type: array
+        items:
+          type: string
+      confidenceImpact:
+        type:
+          - string
+          - "null"
+  repository:
+    type: object
+    required:
+      - id
+      - name
+      - summary
+      - languages
+      - buildSystems
+      - runtimeDirectories
+      - downrankedDirectories
+      - notes
+      - targetRef
+      - targetTag
+      - commitSha
+      - baseSha
+      - commitWindow
+    properties:
+      id:
+        type: string
+      name:
+        type: string
+      summary:
+        type: string
+      languages:
+        type: array
+        items:
+          type: string
+      buildSystems:
+        type: array
+        items:
+          type: string
+      runtimeDirectories:
+        type: array
+        items:
+          type: string
+      downrankedDirectories:
+        type: array
+        items:
+          type: string
+      notes:
+        type: array
+        items:
+          type: string
+      targetRef:
+        type:
+          - string
+          - "null"
+      targetTag:
+        type:
+          - string
+          - "null"
+      commitSha:
+        type:
+          - string
+          - "null"
+      baseSha:
+        type:
+          - string
+          - "null"
+      commitWindow:
+        type: integer
+  module:
+    type: object
+    required:
+      - id
+      - moduleId
+      - name
+      - summary
+      - priority
+      - files
+      - entryPoints
+      - trustBoundaries
+      - attackSurfaces
+      - vulnerabilityThemes
+      - runtimeComponents
+      - notes
+    additionalProperties: false
+    properties:
+      id:
+        type: string
+      moduleId:
+        type: string
+      name:
+        type: string
+      summary:
+        type: string
+      priority:
+        type: integer
+      files:
+        type: array
+        items:
+          type: string
+      entryPoints:
+        type: array
+        items:
+          type: string
+      trustBoundaries:
+        type: array
+        items:
+          type: string
+      attackSurfaces:
+        type: array
+        items:
+          type: string
+      vulnerabilityThemes:
+        type: array
+        items:
+          type: string
+      runtimeComponents:
+        type: array
+        items:
+          type: string
+      notes:
+        type: array
+        items:
+          type: string
+  repository-profile-manifest:
+    type: object
+    required:
+      - repository
+      - modules
+    properties:
+      repository:
+        $pathOf: "#/schemas/repository"
+      modules:
+        type: array
+        items:
+          $pathOf: "#/schemas/module"
+  target-kind:
+    enum:
+      - function
+      - route-handler
+      - middleware
+      - api-route
+      - server-action
+      - page-loader
+      - controller-action
+      - view-function
+      - resolver
+      - job-handler
+      - cli-command
+      - security-config
+      - template-render
+      - parser-deserializer
+      - data-access
+      - unknown
+  target:
+    type: object
+    required:
+      - id
+      - moduleId
+      - moduleName
+      - targetId
+      - targetName
+      - targetKind
+      - language
+      - framework
+      - sourceFiles
+      - filePath
+      - line
+      - routePath
+      - httpMethods
+      - priority
+      - summary
+      - attackerInputs
+      - sinks
+      - trustBoundary
+      - likelyVulnerabilityTypes
+      - evidence
+      - score
+      - excludeReason
+      - priorityReason
+    additionalProperties: false
+    properties:
+      id:
+        type: string
+      moduleId:
+        type: string
+      moduleName:
+        type: string
+      targetId:
+        type: string
+      targetName:
+        type: string
+      targetKind:
+        $ref: "#/schemas/target-kind"
+      language:
+        type:
+          - string
+          - "null"
+      framework:
+        type:
+          - string
+          - "null"
+      sourceFiles:
+        type: array
+        minItems: 1
+        items:
+          type: string
+      filePath:
+        type:
+          - string
+          - "null"
+      line:
+        type:
+          - integer
+          - "null"
+      routePath:
+        type:
+          - string
+          - "null"
+      httpMethods:
+        type: array
+        items:
+          type: string
+      priority:
+        type: integer
+      summary:
+        type:
+          - string
+          - "null"
+      attackerInputs:
+        type: array
+        items:
+          type: string
+      sinks:
+        type: array
+        items:
+          type: string
+      trustBoundary:
+        type:
+          - string
+          - "null"
+      likelyVulnerabilityTypes:
+        type: array
+        items:
+          type: string
+      evidence:
+        type: array
+        items:
+          type: string
+      score:
+        type:
+          - number
+          - "null"
+      excludeReason:
+        type:
+          - string
+          - "null"
+      priorityReason:
+        type: string
+  candidate:
+    type: object
+    required:
+      - id
+      - functionId
+      - title
+      - description
+      - filePath
+      - line
+      - vulnerabilityType
+      - confidence
+      - score
+      - claim
+      - rootCauseKey
+      - evidence
+      - attackerControl
+      - affectedSink
+      - preconditions
+      - quickDisproofAttempt
+      - needsFuzzing
+      - needsManualAnalysis
+    properties:
+      id:
+        type: string
+        $generate:
+          function: uuid
+          length: 6
+          prefix: candidate-
+      functionId:
+        type:
+          - string
+          - "null"
+      title:
+        type: string
+      description:
+        type: string
+      filePath:
+        type:
+          - string
+          - "null"
+      line:
+        type:
+          - integer
+          - "null"
+      vulnerabilityType:
+        type:
+          - string
+          - "null"
+      confidence:
+        type:
+          - number
+          - "null"
+      score:
+        type:
+          - number
+          - "null"
+      claim:
+        type: string
+      rootCauseKey:
+        type:
+          - string
+          - "null"
+      targetId:
+        type:
+          - string
+          - "null"
+      targetKind:
+        anyOf:
+          - $ref: "#/schemas/target-kind"
+          - type: "null"
+      evidence:
+        type: array
+        items:
+          $ref: "#/schemas/evidence"
+      attackerControl:
+        type:
+          - string
+          - "null"
+      affectedSink:
+        type:
+          - string
+          - "null"
+      preconditions:
+        type: array
+        items:
+          type: string
+      quickDisproofAttempt:
+        type:
+          - string
+          - "null"
+      needsFuzzing:
+        type: boolean
+      needsManualAnalysis:
+        type: boolean
+  scan-target-manifest:
+    type: object
+    required:
+      - candidates
+    properties:
+      candidates:
+        type: array
+        items:
+          $pathOf: "#/schemas/candidate"
+  analyze-finding-stage-input:
+    type: object
+    required:
+      - scanJob
+      - repositoryPath
+      - modulePath
+      - functionPath
+      - candidatePath
+    properties:
+      scanJob:
+        $ref: "#/schemas/scan-job-snapshot"
+      repositoryPath:
+        $pathOf: "#/schemas/repository"
+      modulePath:
+        $pathOf: "#/schemas/module"
+      functionPath:
+        $pathOf: "#/schemas/target"
+      candidatePath:
+        $pathOf: "#/schemas/candidate"
+      analysisReportTemplatePath:
+        type:
+          - string
+          - "null"
+      feedbackPath:
+        type:
+          - string
+          - "null"
+  analysis-feedback-item:
+    type: object
+    required:
+      - kind
+      - summary
+      - evidence
+    properties:
+      kind:
+        enum:
+          - candidate
+          - critic
+          - manual
+      summary:
+        type: string
+      evidence:
+        type: array
+        items:
+          $ref: "#/schemas/evidence"
+  analysis:
+    type: object
+    required:
+      - id
+      - result
+      - summary
+      - confidence
+      - score
+      - reportPath
+      - runtimeSeconds
+      - hypothesis
+      - evidenceTable
+      - attackPath
+      - blockers
+      - rulingRationale
+      - missingEvidenceRequest
+      - feedbackHistory
+    properties:
+      id:
+        type: string
+      result:
+        enum:
+          - real_vulnerability
+          - likely_vulnerability
+          - plausible_but_unproven
+          - false_positive
+      summary:
+        type: string
+      confidence:
+        type:
+          - number
+          - "null"
+      score:
+        type:
+          - number
+          - "null"
+      reportPath:
+        type:
+          - string
+          - "null"
+      runtimeSeconds:
+        type:
+          - number
+          - "null"
+      analysisFingerprint:
+        type: string
+      hypothesis:
+        type: string
+      evidenceTable:
+        type: array
+        items:
+          $ref: "#/schemas/evidence"
+      attackPath:
+        type: array
+        items:
+          type: string
+      blockers:
+        type: array
+        items:
+          type: string
+      rulingRationale:
+        type: string
+      missingEvidenceRequest:
+        type: array
+        items:
+          type: string
+      feedbackHistory:
+        type: array
+        items:
+          $ref: "#/schemas/analysis-feedback-item"
+  verification:
+    type: object
+    required:
+      - id
+      - result
+      - summary
+      - confidence
+      - score
+      - reportPath
+      - runtimeSeconds
+      - evidenceBundle
+      - residualUncertainty
+    properties:
+      id:
+        type: string
+      result:
+        enum:
+          - "true"
+          - likely
+          - "false"
+      summary:
+        type: string
+      confidence:
+        type:
+          - number
+          - "null"
+      score:
+        type:
+          - number
+          - "null"
+      reportPath:
+        type:
+          - string
+          - "null"
+      runtimeSeconds:
+        type:
+          - number
+          - "null"
+      evidenceBundle:
+        type: array
+        items:
+          $ref: "#/schemas/evidence"
+      residualUncertainty:
+        type: array
+        items:
+          type: string
+  triage:
+    type: object
+    required:
+      - id
+      - result
+      - disqualifier
+      - disqualifierReason
+      - securityClassification
+      - isSecurityIssue
+      - impactType
+      - cvssVector
+      - cvssScore
+      - cvssSeverity
+      - exploitability
+      - isExploitable
+      - commonTriggerConditions
+      - hardeningOrRobustness
+      - epssProbability30d
+      - epssSource
+      - summary
+      - reportPath
+      - runtimeSeconds
+      - evidenceBundle
+      - residualUncertainty
+    properties:
+      id:
+        type: string
+      result:
+        enum:
+          - security_issue
+          - non_security
+          - hardening
+          - needs_review
+      disqualifier:
+        enum:
+          - D-0
+          - D-1
+          - D-1.5
+          - D-2
+          - D-3
+          - D-4
+          - D-5
+          - null
+      disqualifierReason:
+        type:
+          - string
+          - "null"
+      securityClassification:
+        enum:
+          - vulnerability
+          - security_hardening
+          - robustness
+          - non_security
+          - unknown
+      isSecurityIssue:
+        type: boolean
+      impactType:
+        type: string
+      cvssVector:
+        type:
+          - string
+          - "null"
+      cvssScore:
+        type:
+          - number
+          - "null"
+        minimum: 0
+        maximum: 10
+      cvssSeverity:
+        enum:
+          - none
+          - low
+          - medium
+          - high
+          - critical
+          - unknown
+      exploitability:
+        enum:
+          - none
+          - theoretical
+          - proof_of_concept
+          - practical
+          - unknown
+      isExploitable:
+        type:
+          - boolean
+          - "null"
+      commonTriggerConditions:
+        type: array
+        items:
+          type: string
+      hardeningOrRobustness:
+        type: boolean
+      epssProbability30d:
+        type:
+          - number
+          - "null"
+        minimum: 0
+        maximum: 1
+      epssSource:
+        type: string
+      summary:
+        type: string
+      reportPath:
+        type:
+          - string
+          - "null"
+      runtimeSeconds:
+        type:
+          - number
+          - "null"
+      evidenceBundle:
+        type: array
+        items:
+          $ref: "#/schemas/evidence"
+      residualUncertainty:
+        type: array
+        items:
+          type: string
+  identify-target-stage-input:
+    type: object
+    required:
+      - scanJob
+      - repositoryPath
+      - modulePath
+      - moduleId
+      - moduleName
+      - priority
+    properties:
+      scanJob:
+        $ref: "#/schemas/scan-job-snapshot"
+      repositoryPath:
+        $pathOf: "#/schemas/repository"
+      modulePath:
+        $pathOf: "#/schemas/module"
+      moduleId:
+        type: string
+      moduleName:
+        type: string
+      priority:
+        type:
+          - integer
+          - "null"
+  identify-target-manifest:
+    type: object
+    required:
+      - repository
+      - module
+      - targets
+    additionalProperties: false
+    properties:
+      repository:
+        $pathOf: "#/schemas/repository"
+      module:
+        $pathOf: "#/schemas/module"
+      targets:
+        type: array
+        items:
+          $pathOf: "#/schemas/target"
+  scan-target-stage-input:
+    type: object
+    required:
+      - scanJob
+      - repositoryPath
+      - modulePath
+      - targetPath
+      - moduleId
+      - moduleName
+      - targetId
+      - targetName
+      - targetKind
+      - priority
+    properties:
+      scanJob:
+        $ref: "#/schemas/scan-job-snapshot"
+      repositoryPath:
+        $pathOf: "#/schemas/repository"
+      modulePath:
+        $pathOf: "#/schemas/module"
+      targetPath:
+        $pathOf: "#/schemas/target"
+      moduleId:
+        type: string
+      moduleName:
+        type: string
+      targetId:
+        type: string
+      targetName:
+        type: string
+      targetKind:
+        type: string
+      filePath:
+        type:
+          - string
+          - "null"
+      line:
+        type:
+          - integer
+          - "null"
+      summary:
+        type:
+          - string
+          - "null"
+      priority:
+        type:
+          - integer
+          - "null"
+  verify-finding-stage-input:
+    type: object
+    required:
+      - scanJob
+      - repositoryPath
+      - modulePath
+      - functionPath
+      - candidatePath
+      - analysisResultPath
+    properties:
+      scanJob:
+        $ref: "#/schemas/scan-job-snapshot"
+      repositoryPath:
+        $pathOf: "#/schemas/repository"
+      modulePath:
+        $pathOf: "#/schemas/module"
+      functionPath:
+        $pathOf: "#/schemas/target"
+      candidatePath:
+        $pathOf: "#/schemas/candidate"
+      analysisResultPath:
+        $pathOf: "#/schemas/analysis"
+  triage-finding-stage-input:
+    type: object
+    required:
+      - scanJob
+      - repositoryPath
+      - modulePath
+      - functionPath
+      - candidatePath
+      - analysisResultPath
+      - verifyResultPath
+    properties:
+      scanJob:
+        $ref: "#/schemas/scan-job-snapshot"
+      repositoryPath:
+        $pathOf: "#/schemas/repository"
+      modulePath:
+        $pathOf: "#/schemas/module"
+      functionPath:
+        $pathOf: "#/schemas/target"
+      candidatePath:
+        $pathOf: "#/schemas/candidate"
+      analysisResultPath:
+        $pathOf: "#/schemas/analysis"
+      verifyResultPath:
+        $pathOf: "#/schemas/verification"
+stages:
+  repository-profile:
+    name: Repository Profile
+    description: Compact runtime module profiling (skip tests/build/examples, no intra-file splitting).
+    role: scan
+    group: full-scan
+    concurrency: 1
+    disableable: false
+    goal: false
+    runtime:
+      kind: agent
+      persistent: false
+      reuseContainer: true
+      nullableOutput: false
+      cwd: /workspace/repo
+      skills:
+        - repository-profile
+      prompt: |
+        You are the Repository Profile stage for a fast vulnerability-mining scan.
+        {{taskIsolation}}
+        Use the installed skill named repository-profile as your working method.
+        The repository-profile skill file is $VULSEEK_AGENT_HOME/skills/repository-profile/SKILL.md.
+
+        Repository id: {{repositoryId}}.
+        Repository name: {{repositoryName}}.
+        Target ref: {{targetRef}}.
+        Target tag: {{targetTag}}.
+        Target commit: {{targetCommit}}.
+        {{agentInstruction}}
+        Repository state JSON: {{repositoryStatePath}}.
+
+        Profile the checked-out repository cleanly and concisely. Follow the skill for inventory, noise filtering, priority, and validation. Do not emit candidates. Do not pull external CVE, PR, issue, registry, GitHub, or web intelligence.
+
+        Module sizing rules:
+        - Keep small repositories (< ~10 runtime source files) compact: 1-3 core runtime modules total.
+        - Never split a single source file (or tight header/source pair like foo.c/foo.h) into multiple modules sharing the same files list.
+        - Never emit priority 3 modules (tests, fuzz harnesses, examples, docs, build/CMake/Makefile/CI boilerplate) into modules[]; list them in repository.json downrankedDirectories instead.
+
+        Write these files, then stop:
+        - `/task/repository.json` — repository fields only
+        - one module JSON file per module under `/task/modules/<module-id>.json` — exact module schema; use `name`, not `title`
+        - submit-message path manifest only: `repository` is `/task/repository.json`, `modules` is the array of module file paths
+      inputDelivery: prompt
+      prepareRepository: target
+      includePolicy: false
+      plugins: []
+    inputSchema:
+      $ref: "#/schemas/null-stage-input"
+    outputSchema:
+      $ref: "#/schemas/repository-profile-manifest"
+    inputArtifacts: []
+    outputArtifacts: []
+    jobOutput: false
+    effects: []
+    taskName: $ctx.projectName
+    containerNameParts: []
+    allowAgentExit: false
+    promptValues:
+      repositoryId: $ctx.taskId
+      repositoryName: $ctx.serviceName
+      targetRef: $ctx.scanJob.targetRef
+      targetTag: $ctx.scanJob.targetTag
+      targetCommit: $ctx.scanJob.commitSha
+      agentInstruction: Use the configured scan agent.
+      repositoryStatePath: $ctx.taskDir/00_repository_state.json
+      prepareRepository: true
+  identify-target:
+    name: Identify Target
+    description: Single-pass module target selection across all applicable vulnerability classes.
+    role: scan
+    group: full-scan
+    concurrency: 2
+    disableable: true
+    goal: false
+    runtime:
+      kind: agent
+      persistent: false
+      reuseContainer: true
+      nullableOutput: false
+      cwd: /workspace/repo
+      skills:
+        - identify-target
+      prompt: |
+        You are the Identify Target stage for one fast-scan module task.
+        {{taskIsolation}}
+        Use the installed skill named identify-target as your working method.
+        The identify-target skill file is $VULSEEK_AGENT_HOME/skills/identify-target/SKILL.md.
+        Do not emit candidate or candidate_batch events.
+        scan_job_id: {{scanJobId}}
+        module_id: {{moduleId}}
+        module_name: {{moduleName}}
+        {{thinkingInstruction}}
+        repository_json_path: {{repositoryJsonPath}}
+        module_json_path: {{moduleJsonPath}}
+
+        Read repository_json_path and module_json_path, then inspect the module source files in /workspace/repo.
+        In this fast-scan pipeline, you cover ALL applicable vulnerability classes for this module in one single pass (there is no separate attack-surface-model or per-class fan-out).
+
+        Selection rules:
+        - Output the **Top 5-8 distinct, highest-impact, non-overlapping security targets** for this module (fewer if the module is tiny; never duplicate the same function/line across targets).
+        - Ensure **functional diversity** across the module: cover distinct public API families and security boundaries (e.g., for a C library cover mutation/object-lifecycle APIs, pointer/patch/deserialization logic, parser entrypoints, and serializers — do NOT spend all target slots on one function family).
+        - Prioritize public APIs with complex pointer manipulation, memory ownership/reference semantics, NULL/OOM handling, bounds/length math, untrusted input parsing, auth/authz gates, or dangerous sinks.
+        - Exclude tests, fixtures, examples, docs, and routine build/packaging files.
+        - Populate each target's `likelyVulnerabilityTypes`, `attackerInputs`, `sinks`, `trustBoundary`, and `summary` with concrete code-backed facts.
+        - Never browse /scan-context or other scan jobs. Write target files under `/task/targets/<target-id>.json` using the exact Target schema (use `targetName`, not `functionName`).
+        - Return a schema-valid path manifest: `repository`, `module`, and `targets`.
+      inputDelivery: prompt
+      prepareRepository: none
+      includePolicy: false
+      plugins: []
+    inputSchema:
+      $ref: "#/schemas/identify-target-stage-input"
+    outputSchema:
+      $ref: "#/schemas/identify-target-manifest"
+    inputArtifacts: []
+    outputArtifacts: []
+    jobOutput: false
+    effects: []
+    taskName: $file($input.modulePath).name
+    containerNameParts: []
+    allowAgentExit: false
+    promptValues:
+      scanJobId: $ctx.scanJobId
+      moduleId: $file($input.modulePath).id
+      moduleName: $file($input.modulePath).name
+      repositoryJsonPath: $input.repositoryPath
+      moduleJsonPath: $input.modulePath
+  scan-target:
+    name: Scan Target
+    description: Target-level candidate discovery.
+    role: scan
+    group: full-scan
+    concurrency: 3
+    disableable: true
+    goal: false
+    runtime:
+      kind: agent
+      persistent: false
+      reuseContainer: true
+      nullableOutput: true
+      cwd: /workspace/repo
+      skills:
+        - scan-target
+      prompt: |
+        You are the Scan Target stage for one fast-scan target task.
+        {{taskIsolation}}
+        Use the installed skill named scan-target as your working method.
+        The scan-target skill file is $VULSEEK_AGENT_HOME/skills/scan-target/SKILL.md.
+        scan_job_id: {{scanJobId}}
+        module_id: {{moduleId}}
+        module_name: {{moduleName}}
+        target_id: {{targetId}}
+        target_name: {{targetName}}
+        target_kind: {{targetKind}}
+        target_file: {{targetFile}}
+        target_line: {{targetLine}}
+        target_summary: {{targetSummary}}
+        {{thinkingInstruction}}
+        repository_json_path: {{repositoryJsonPath}}
+        module_json_path: {{moduleJsonPath}}
+        target_json_path: {{targetJsonPath}}
+
+        Read repository_json_path, module_json_path, and target_json_path, then inspect the target and its immediate callees/callers in /workspace/repo.
+        Never browse /scan-context or other scan jobs.
+
+        Candidate quality rules:
+        - Emit **at most 2-3 distinct, highest-signal candidates** under `/task/candidates/<id>.json`, or return `{ "candidates": [] }` if no concrete bug exists.
+        - Focus on real product bugs reachable under valid or attacker-controlled inputs: missing NULL/OOM checks in public APIs causing crash/NULL dereference (CWE-476), heap/stack OOB read/write (CWE-125/787/122), UAF/double-free on mutation/reference/error paths (CWE-416/415), integer overflow in allocation sizing (CWE-190), unbounded recursion, injection, auth/authz bypass, SSRF, or path traversal.
+        - Do NOT emit routine caller-contract noise (e.g., passing non-NUL-terminated string to a C `char*` API, lying about `buffer_length` to a `(ptr, len)` API, single-threaded global state without concurrency claims, or pure grammar strictness quirks with no crash/memory-safety/security impact).
+        - Set `candidate.targetId` to `target_id`, `candidate.targetKind` to `target_kind`, and `candidate.functionId` to `null`.
+        - Return a schema-valid path manifest `{ "candidates": ["/task/candidates/..."] }` (or `{ "candidates": [] }`).
+      inputDelivery: prompt
+      prepareRepository: none
+      includePolicy: false
+      plugins: []
+    inputSchema:
+      $ref: "#/schemas/scan-target-stage-input"
+    outputSchema:
+      $ref: "#/schemas/scan-target-manifest"
+    inputArtifacts: []
+    outputArtifacts: []
+    jobOutput: false
+    effects:
+      - type: sync-candidates
+    taskName: $file($input.targetPath).targetName
+    containerNameParts: []
+    allowAgentExit: false
+    promptValues:
+      scanJobId: $ctx.scanJobId
+      moduleId: $file($input.modulePath).id
+      moduleName: $file($input.modulePath).name
+      targetId: $file($input.targetPath).id
+      targetName: $file($input.targetPath).targetName
+      targetKind: $file($input.targetPath).targetKind
+      targetFile: $file($input.targetPath).filePath
+      targetLine: $file($input.targetPath).line
+      targetSummary: $file($input.targetPath).summary
+      repositoryJsonPath: $input.repositoryPath
+      moduleJsonPath: $input.modulePath
+      targetJsonPath: $input.targetPath
+  analyze-finding:
+    name: Analyze Finding
+    description: Deep single-pass candidate analysis and PoC validation (false positives short-circuit; non-FPs route directly to verify-finding).
+    role: analysis
+    group: review
+    concurrency: 2
+    disableable: true
+    goal: false
+    runtime:
+      kind: agent
+      persistent: false
+      reuseContainer: true
+      nullableOutput: false
+      cwd: /workspace/repo
+      skills:
+        - analyze-finding
+      prompt: |
+        You are the Analyze Finding agent for one vulnerability candidate in the fast-scan pipeline.
+        {{taskIsolation}}
+        Work only on this candidate and determine with concrete code and minimal PoC evidence whether it is a real vulnerability or a false positive.
+        scan_job_id: {{scanJobId}}
+        candidate_id: {{candidateId}}
+        candidate_title: {{candidateTitle}}
+        candidate_description: {{candidateDescription}}
+        candidate_file: {{candidateFile}}
+        candidate_line: {{candidateLine}}
+        repository_json_path: {{repositoryJsonPath}}
+        module_json_path: {{moduleJsonPath}}
+        target_json_path: {{functionJsonPath}}
+        candidate_json_path: {{candidateJsonPath}}
+        task_dir: {{taskDir}}
+        write_report_to: {{reportPath}}
+
+        Use the installed skill named analyze-finding as your working method ($VULSEEK_AGENT_HOME/skills/analyze-finding/SKILL.md), with one pipeline simplification:
+        - This fast-scan pipeline has NO separate critique-finding loop. Produce your complete, final Analysis object directly in this single turn; non-false-positive findings route straight to verify-finding for independent verification.
+        - Read the input JSON files above before analysis. Write every task artifact only under task_dir, and write your markdown report to {{reportPath}}.
+        - If you compile and run a small reproducer/PoC to prove a crash, NULL dereference, UAF, or OOB (e.g., with `-fsanitize=address,undefined`), ALWAYS wrap execution with `timeout 15s ...` and NEVER run brute-force or combinatorial loops.
+        - For C/native libraries, missing NULL checks, missing OOM checks, or mishandled malformed inputs in public APIs that cause a segfault/NULL deref/UAF/OOB without an explicit header contract forbidding that input are real product vulnerabilities (`real_vulnerability` / `likely_vulnerability`), not caller misuse.
+        - Use {{taskId}} as `id`, set `reportPath` to {{reportPath}}, set `runtimeSeconds` to `null` if unknown, and compute `score` on a 0-10 scale.
+
+        Result enum values:
+        - `real_vulnerability`
+        - `likely_vulnerability`
+        - `plausible_but_unproven`
+        - `false_positive`
+      inputDelivery: prompt
+      prepareRepository: none
+      includePolicy: false
+      plugins: []
+    inputSchema:
+      $ref: "#/schemas/analyze-finding-stage-input"
+    outputSchema:
+      $ref: "#/schemas/analysis"
+    inputArtifacts: []
+    outputArtifacts: []
+    jobOutput: false
+    effects:
+      - type: project-candidate-result
+        resultStage: analyze
+    report:
+      path: /task/01_report.md
+      required: true
+    taskName: "Candidate Analysis: $file($input.candidatePath).title"
+    containerNameParts: []
+    allowAgentExit: false
+    promptValues:
+      scanJobId: $ctx.scanJobId
+      candidateId: $file($input.candidatePath).id
+      candidateTitle: $file($input.candidatePath).title
+      candidateDescription: $file($input.candidatePath).description
+      candidateFile: $file($input.candidatePath).filePath
+      candidateLine: $file($input.candidatePath).line
+      repositoryJsonPath: $input.repositoryPath
+      moduleJsonPath: $input.modulePath
+      functionJsonPath: $input.functionPath
+      candidateJsonPath: $input.candidatePath
+      taskDir: $ctx.taskDir
+      reportPath: /task/01_report.md
+      taskId: $ctx.taskId
+  verify-finding:
+    name: Verify Finding
+    description: Independent factual and PoC verification of non-false-positive findings.
+    role: verification
+    group: review
+    concurrency: 1
+    disableable: true
+    goal: false
+    runtime:
+      kind: agent
+      persistent: false
+      reuseContainer: true
+      nullableOutput: false
+      cwd: /workspace/repo
+      skills:
+        - verify-finding
+      prompt: |
+        You are the independent verifier agent for one vulnerability candidate.
+        {{taskIsolation}}
+        Work only on this candidate and independently validate the factual basis and reproducer of the existing analysis result.
+        scan_job_id: {{scanJobId}}
+        candidate_id: {{candidateId}}
+        candidate_title: {{candidateTitle}}
+        candidate_description: {{candidateDescription}}
+        candidate_file: {{candidateFile}}
+        candidate_line: {{candidateLine}}
+        analysis_result: {{analysisResult}}
+        analysis_summary: {{analysisSummary}}
+        analysis_report_path: {{analysisReportPath}}
+        repository_json_path: {{repositoryJsonPath}}
+        module_json_path: {{moduleJsonPath}}
+        target_json_path: {{functionJsonPath}}
+        candidate_json_path: {{candidateJsonPath}}
+        analysis_result_json_path: {{analysisResultJsonPath}}
+        task_dir: {{taskDir}}
+        write_verify_report_to: {{reportPath}}
+
+        Use the installed skill named verify-finding as your working method ($VULSEEK_AGENT_HOME/skills/verify-finding/SKILL.md).
+        Read the JSON files referenced above before verification.
+        Do not repeat broad exploration. Independently verify whether the cited files, lines, call paths, trigger conditions, and PoC behavior really hold in /workspace/repo (if running a reproducer, always wrap with `timeout 15s ...`).
+        Write a concise markdown verification report to {{reportPath}}.
+        Write every task artifact only under task_dir.
+        Set id to {{taskId}}, reportPath to {{reportPath}}, runtimeSeconds to null if unknown.
+        Set result to the exact JSON string "true", "likely", or "false" (never a boolean).
+      inputDelivery: prompt
+      prepareRepository: none
+      includePolicy: false
+      plugins: []
+    inputSchema:
+      $ref: "#/schemas/verify-finding-stage-input"
+    outputSchema:
+      $ref: "#/schemas/verification"
+    inputArtifacts: []
+    outputArtifacts: []
+    jobOutput: false
+    effects:
+      - type: project-candidate-result
+        resultStage: verify
+    report:
+      path: /task/01_verify_report.md
+      required: true
+    taskName: "Candidate Verification: $file($input.candidatePath).title"
+    containerNameParts: []
+    allowAgentExit: false
+    promptValues:
+      scanJobId: $ctx.scanJobId
+      candidateId: $file($input.candidatePath).id
+      candidateTitle: $file($input.candidatePath).title
+      candidateDescription: $file($input.candidatePath).description
+      candidateFile: $file($input.candidatePath).filePath
+      candidateLine: $file($input.candidatePath).line
+      analysisResult: $file($input.analysisResultPath).result
+      analysisSummary: $file($input.analysisResultPath).summary
+      analysisReportPath: $file($input.analysisResultPath).reportPath
+      repositoryJsonPath: $input.repositoryPath
+      moduleJsonPath: $input.modulePath
+      functionJsonPath: $input.functionPath
+      candidateJsonPath: $input.candidatePath
+      analysisResultJsonPath: $input.analysisResultPath
+      taskDir: $ctx.taskDir
+      reportPath: /task/01_verify_report.md
+      taskId: $ctx.taskId
+  triage-finding:
+    name: Triage Finding
+    description: Final security classification and severity.
+    role: verification
+    group: review
+    concurrency: 1
+    disableable: true
+    goal: false
+    runtime:
+      kind: agent
+      persistent: false
+      reuseContainer: true
+      nullableOutput: false
+      cwd: /workspace/repo
+      skills:
+        - triage-finding
+      prompt: |
+        You are the triage agent for one sanity-checked vulnerability candidate.
+        {{taskIsolation}}
+        Work only on this candidate and classify security impact after verify passed.
+        Use the installed skill named triage-finding as your working method.
+        The triage-finding skill file is $VULSEEK_AGENT_HOME/skills/triage-finding/SKILL.md.
+        scan_job_id: {{scanJobId}}
+        candidate_id: {{candidateId}}
+        candidate_title: {{candidateTitle}}
+        candidate_description: {{candidateDescription}}
+        candidate_file: {{candidateFile}}
+        candidate_line: {{candidateLine}}
+        analysis_result: {{analysisResult}}
+        analysis_summary: {{analysisSummary}}
+        verify_result: {{verifyResult}}
+        verify_summary: {{verifySummary}}
+        repository_json_path: {{repositoryJsonPath}}
+        module_json_path: {{moduleJsonPath}}
+        target_json_path: {{functionJsonPath}}
+        candidate_json_path: {{candidateJsonPath}}
+        analysis_result_json_path: {{analysisResultJsonPath}}
+        verify_result_json_path: {{verifyResultJsonPath}}
+        task_dir: {{taskDir}}
+        write_triage_report_to: {{reportPath}}
+
+        Read the JSON files referenced above before triage.
+        Use verify only as a factual sanity-check input. Do not reinterpret verify as a security verdict.
+        Classify whether the sanity-checked facts amount to a security issue, non-security bug, hardening finding, or unresolved review item.
+        Evaluate disqualifiers before assigning the final security classification. Set disqualifier to null and disqualifierReason to null when no disqualifier applies. If a disqualifier applies, set disqualifierReason to the concrete evidence-based reason.
+        - D-0: the vulnerability hypothesis is disproven by code, runtime evidence, or verification facts.
+        - D-1: the affected path is only test, mock, example, fixture, sample, benchmark, or dead code.
+        - D-1.5: privilege tautology; exploitation already requires the exact privilege or authority that the alleged impact would grant.
+        - D-2: required preconditions are unrealistic, contradictory to supported deployments, or require attacker powers outside the threat model.
+        - D-3: the claim depends on hedging language or unverifiable speculation that cannot be validated from available evidence.
+        - D-4: the behavior has no security impact; it may be a normal bug, robustness issue, or quality issue only.
+        - D-5: API misuse or violation of an explicit code/API contract causes the finding; use this for contract errors that should be tracked but are not a confirmed vulnerability by themselves. Do not use D-5 to dismiss a contract violation that produces attacker-controllable security impact.
+        When a disqualifier applies, keep result, securityClassification, CVSS, and exploitability consistent with that disqualification.
+        Assess CVSS, exploitability, common trigger conditions, and whether this is security impact versus robustness/hardening.
+        For EPSS, prefer an official CVE/EPSS mapping when the candidate clearly maps to a CVE. If no CVE maps, provide a heuristic 30-day probability estimate and set epssSource to describe that fallback.
+        Write a concise markdown triage report to write_triage_report_to, including the selected disqualifier and disqualifierReason when present.
+        Write every task artifact only under task_dir.
+        Set id to {{taskId}}.
+        Set reportPath to {{reportPath}}.
+        Set runtimeSeconds to null if unknown.
+        Set status to completed when the run succeeds.
+      inputDelivery: prompt
+      prepareRepository: none
+      includePolicy: false
+      plugins: []
+    inputSchema:
+      $ref: "#/schemas/triage-finding-stage-input"
+    outputSchema:
+      $ref: "#/schemas/triage"
+    inputArtifacts: []
+    outputArtifacts: []
+    jobOutput: false
+    effects:
+      - type: project-candidate-result
+        resultStage: triage
+    report:
+      path: /task/01_triage_report.md
+      required: true
+    taskName: "Candidate Triage: $file($input.candidatePath).title"
+    containerNameParts: []
+    allowAgentExit: false
+    promptValues:
+      scanJobId: $ctx.scanJobId
+      candidateId: $file($input.candidatePath).id
+      candidateTitle: $file($input.candidatePath).title
+      candidateDescription: $file($input.candidatePath).description
+      candidateFile: $file($input.candidatePath).filePath
+      candidateLine: $file($input.candidatePath).line
+      analysisResult: $file($input.analysisResultPath).result
+      analysisSummary: $file($input.analysisResultPath).summary
+      verifyResult: $file($input.verifyResultPath).result
+      verifySummary: $file($input.verifyResultPath).summary
+      repositoryJsonPath: $input.repositoryPath
+      moduleJsonPath: $input.modulePath
+      functionJsonPath: $input.functionPath
+      candidateJsonPath: $input.candidatePath
+      analysisResultJsonPath: $input.analysisResultPath
+      verifyResultJsonPath: $input.verifyResultPath
+      taskDir: $ctx.taskDir
+      reportPath: /task/01_triage_report.md
+      taskId: $ctx.taskId
+edges:
+  - id: repository-profile-to-identify-target
+    name: repository-profile-to-identify-target
+    from: repository-profile
+    to: identify-target
+    fork: false
+    mode: fanOut
+    foreach: $.modules[*]
+    input:
+      scanJob: $ctx.scanJob
+      repositoryPath: $.repository
+      modulePath: $item
+      moduleId: ""
+      moduleName: ""
+      priority: null
+    artifacts:
+      - from: $input.repositoryPath
+        to: inputs/repository.json
+        inputField: repositoryPath
+        required: true
+      - from: $input.modulePath
+        to: inputs/module.json
+        inputField: modulePath
+        required: true
+  - id: identify-target-to-scan-target
+    name: identify-target-to-scan-target
+    from: identify-target
+    to: scan-target
+    fork: false
+    mode: fanOut
+    foreach: $.targets[*]
+    input:
+      scanJob: $ctx.scanJob
+      repositoryPath: $input.repositoryPath
+      modulePath: $.module
+      targetPath: $item
+      moduleId: $input.moduleId
+      moduleName: $input.moduleName
+      targetId: ""
+      targetName: ""
+      targetKind: unknown
+      priority: null
+    artifacts:
+      - from: $input.repositoryPath
+        to: inputs/repository.json
+        inputField: repositoryPath
+        required: true
+      - from: $input.modulePath
+        to: inputs/module.json
+        inputField: modulePath
+        required: true
+      - from: $input.targetPath
+        to: inputs/target.json
+        inputField: targetPath
+        required: true
+  - id: scan-target-to-analyze-finding
+    name: scan-target-to-analyze-finding
+    from: scan-target
+    to: analyze-finding
+    fork: false
+    mode: fanOut
+    foreach: $.candidates[*]
+    input:
+      scanJob: $ctx.scanJob
+      repositoryPath: $input.repositoryPath
+      modulePath: $input.modulePath
+      functionPath: $input.targetPath
+      candidatePath: $item
+    artifacts:
+      - from: $input.repositoryPath
+        to: inputs/repository.json
+        inputField: repositoryPath
+        required: true
+      - from: $input.modulePath
+        to: inputs/module.json
+        inputField: modulePath
+        required: true
+      - from: $input.functionPath
+        to: inputs/target.json
+        inputField: functionPath
+        required: true
+      - from: $input.candidatePath
+        to: inputs/candidate.json
+        inputField: candidatePath
+        required: true
+  - id: analyze-finding-to-verify-finding
+    name: analyze-finding-to-verify-finding
+    from: analyze-finding
+    to: verify-finding
+    fork: false
+    mode: map
+    input:
+      scanJob: $ctx.scanJob
+      repositoryPath: $input.repositoryPath
+      modulePath: $input.modulePath
+      functionPath: $input.functionPath
+      candidatePath: $input.candidatePath
+      analysisResultPath: ""
+    artifacts:
+      - from: $input.repositoryPath
+        to: inputs/repository.json
+        inputField: repositoryPath
+        required: true
+      - from: $input.modulePath
+        to: inputs/module.json
+        inputField: modulePath
+        required: true
+      - from: $input.functionPath
+        to: inputs/target.json
+        inputField: functionPath
+        required: true
+      - from: $input.candidatePath
+        to: inputs/candidate.json
+        inputField: candidatePath
+        required: true
+      - from: $output
+        to: inputs/analysis.json
+        inputField: analysisResultPath
+        required: true
+  - id: verify-finding-to-triage-finding
+    name: verify-finding-to-triage-finding
+    from: verify-finding
+    to: triage-finding
+    fork: false
+    mode: map
+    input:
+      scanJob: $ctx.scanJob
+      repositoryPath: $input.repositoryPath
+      modulePath: $input.modulePath
+      functionPath: $input.functionPath
+      candidatePath: $input.candidatePath
+      analysisResultPath: $input.analysisResultPath
+      verifyResultPath: ""
+    artifacts:
+      - from: $input.repositoryPath
+        to: inputs/repository.json
+        inputField: repositoryPath
+        required: true
+      - from: $input.modulePath
+        to: inputs/module.json
+        inputField: modulePath
+        required: true
+      - from: $input.functionPath
+        to: inputs/target.json
+        inputField: functionPath
+        required: true
+      - from: $input.candidatePath
+        to: inputs/candidate.json
+        inputField: candidatePath
+        required: true
+      - from: $input.analysisResultPath
+        to: inputs/analysis.json
+        inputField: analysisResultPath
+        required: true
+      - from: $output
+        to: inputs/verification.json
+        inputField: verifyResultPath
+        required: true
+groups: []
+presentation:
+  jobTabs:
+    - id: candidates
+      label: Candidates
+      renderer: candidate-results
+      dataSource: vulnerability-candidates
+      columns:
+        - title
+        - filePath
+        - analysisResult
+        - verificationResult
+        - triageResult
+        - score
+        - createdAt
+      filters:
+        - analysisResult
+        - verificationResult
+        - triageResult
+      defaultSort:
+        field: createdAt
+        direction: desc
+      detail: vulnerability-candidate

@@ -2,6 +2,7 @@ import {
 	collectDispatchedCandidateClusters,
 	filterDuplicateCandidateClusters,
 	isDuplicateCandidateCluster,
+	readCandidateArtifactPath,
 	readCandidateObject,
 } from "@vulseek/server/services/scan/pipeline/candidate-cluster-dedup";
 import { describe, expect, it } from "vitest";
@@ -22,6 +23,101 @@ describe("candidate-cluster-dedup", () => {
 		expect(readCandidateObject({ candidatePath: c })).toEqual(c);
 		expect(readCandidateObject({ input: { candidate: c } })).toEqual(c);
 		expect(readCandidateObject({ candidatePath: "/task/x.json" })).toBeNull();
+		expect(
+			readCandidateArtifactPath({ candidatePath: "/task/candidates/c1.json" }),
+		).toBe("/task/candidates/c1.json");
+		expect(
+			readCandidateArtifactPath({
+				input: { candidatePath: "/task/inputs/candidate.json" },
+			}),
+		).toBe("/task/inputs/candidate.json");
+	});
+
+	it("unwraps wrapped stage inputs passed to isDuplicateCandidateCluster", () => {
+		const dispatched = collectDispatchedCandidateClusters([
+			{ input: { candidatePath: candidate({}) } },
+		]);
+		expect(
+			isDuplicateCandidateCluster(
+				{
+					scanJob: { scanJobId: "job-1" },
+					candidatePath: candidate({
+						id: "c2",
+						line: 26,
+					}),
+				},
+				dispatched,
+			),
+		).toBe(true);
+	});
+
+	it("deduplicates concise vs qualified vulnerability types on the same line without collapsing distinct classes", () => {
+		const dispatched = collectDispatchedCandidateClusters([
+			{
+				input: candidate({
+					filePath: "cJSON_Utils.c",
+					line: 1175,
+					vulnerabilityType: "heap buffer overflow (latent undersized buffer)",
+				}),
+			},
+			{
+				input: candidate({
+					filePath: "cJSON_Utils.c",
+					line: 1246,
+					vulnerabilityType:
+						"NULL pointer dereference (unchecked cJSON_malloc)",
+				}),
+			},
+			{
+				input: candidate({
+					filePath: "cJSON_Utils.c",
+					line: 1252,
+					vulnerabilityType: "Uncontrolled recursion / stack exhaustion",
+				}),
+			},
+		]);
+
+		expect(
+			isDuplicateCandidateCluster(
+				candidate({
+					filePath: "cJSON_Utils.c",
+					line: 1175,
+					vulnerabilityType: "heap-buffer-overflow",
+				}),
+				dispatched,
+			),
+		).toBe(true);
+		expect(
+			isDuplicateCandidateCluster(
+				candidate({
+					filePath: "cJSON_Utils.c",
+					line: 1246,
+					vulnerabilityType: "null-pointer-dereference",
+				}),
+				dispatched,
+			),
+		).toBe(true);
+		expect(
+			isDuplicateCandidateCluster(
+				candidate({
+					filePath: "cJSON_Utils.c",
+					line: 1252,
+					vulnerabilityType: "stack exhaustion via unbounded recursion",
+				}),
+				dispatched,
+			),
+		).toBe(true);
+		// Different vulnerability class on the exact same line must NOT be collapsed.
+		expect(
+			isDuplicateCandidateCluster(
+				candidate({
+					filePath: "cJSON_Utils.c",
+					line: 1175,
+					vulnerabilityType: "NULL pointer dereference",
+				}),
+				dispatched,
+			),
+		).toBe(false);
 	});
 
 	it("flags same-file nearby-line candidates with similar types as duplicates", () => {

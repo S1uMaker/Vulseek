@@ -93,12 +93,16 @@ Optional helpful inputs:
 - semgrep rules or semgrep skill path
 - target artifact, threat model, and framework or runtime metadata
 
-## Dynamic Evidence Boundary
+## Dynamic Evidence Boundary & Command Hygiene
 
 This pipeline version does not route to fuzzer construction or dynamic exploit
 execution. If dynamic evidence would materially change confidence, record the
 specific missing evidence in `blockers` or `missingEvidenceRequest` and continue
 with critic review when the static evidence is organized enough.
+
+If you compile and run a small targeted reproducer/PoC to verify a hypothesis:
+- **Always wrap execution with `timeout 15s ...`** (e.g., `timeout 15s ./poc`).
+- **Never run brute-force, combinatorial, or unbounded enumeration loops** — construct minimal, deterministic inputs directly from the code constraints so the check finishes in under 1 second.
 
 ## High-Level Objective
 
@@ -216,7 +220,7 @@ If the evidence is mixed, prefer:
 
 over `api misuse`.
 
-Do not use `api misuse` as the default explanation for public API reachable security-impacting behavior.
+Do not use `api misuse` as the default explanation for public API reachable security-impacting behavior. In particular, for C/native libraries, a missing NULL check, missing OOM check, or mishandled malformed structured input in a public API (for example `NULL` fields/arguments, JSON Patch/Pointer inputs, or reference/mutation edge cases that trigger a NULL dereference, UAF, double-free, or OOB access without an explicit header contract forbidding that input) is a **product vulnerability (`real_vulnerability` / `likely_vulnerability`)**, not caller misuse.
 
 ## Step 1 - Reconstruct the Candidate Scenario
 

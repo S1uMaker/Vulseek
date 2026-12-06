@@ -60,6 +60,8 @@ For every emitted target, set `likelyVulnerabilityTypes` to exactly `[vulnerabil
 Do not enumerate every helper when a route/controller/resolver target gives a better review unit.
 For native modules, functions can still be the right target.
 
+Keep target fan-out disciplined: emit **at most 2–3 highest-impact, non-overlapping targets** per task (ranked by reachability and severity). Group tightly coupled helpers into one parent entrypoint or cohesive subsystem target instead of emitting 6–10 micro-targets. If the module has no credible attack surface for `vulnerability_class_focus`, return an empty `targets` array (`[]`) rather than forcing low-value targets.
+
 ## Boundaries
 
 Do not emit candidates or final vulnerability claims.

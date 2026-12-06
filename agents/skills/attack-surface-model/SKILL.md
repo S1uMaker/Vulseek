@@ -44,7 +44,7 @@ Do not assume C/C++ or function-centric code. Fit the module:
 
 Prefer source-backed facts over generic lists. Keep the model compact but useful for target identification.
 
-For `likelyVulnerabilityClasses`, emit concrete separable labels. Downstream identify-target tasks fan out one task per class, so prefer specific classes over a single catch-all. Avoid empty arrays and duplicates.
+For `likelyVulnerabilityClasses`, emit **at most 3–5 broad, non-overlapping high-value vulnerability classes** for the module (fewer for small modules). Downstream `identify-target` fans out one full task per class, so group closely related bug families that touch the same functions instead of splitting them into 8–10 granular variants (for example, group heap buffer overflow / out-of-bounds read / off-by-one into one memory-bounds class; group use-after-free / double free into one memory-lifecycle class; omit low-impact noise such as minor error-path memory leaks unless clearly exploitable). Avoid empty arrays and duplicates.
 
 ## Boundaries
 

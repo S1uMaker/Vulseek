@@ -1,14 +1,17 @@
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
+import { resolveScanPipelineDefinitionsDir } from "../scan-pipeline-definitions";
+import type { PipelineDocumentV3 } from "./pipeline-document-v3";
 import { computePipelineContentHash } from "./pipeline-document-v3-hash";
 import {
 	normalizePipelineDocumentV3,
 	parsePipelineDocumentV3,
 	serializePipelineDocumentV3,
 } from "./pipeline-document-v3-io";
-import type { PipelineDocumentV3 } from "./pipeline-document-v3";
-import { convertV2DefinitionsToV3, type PipelineKind } from "./pipeline-v2-converter";
-import { resolveScanPipelineDefinitionsDir } from "../scan-pipeline-definitions";
+import {
+	convertV2DefinitionsToV3,
+	type PipelineKind,
+} from "./pipeline-v2-converter";
 
 /**
  * Built-in system pipelines.
@@ -20,16 +23,19 @@ import { resolveScanPipelineDefinitionsDir } from "../scan-pipeline-definitions"
  * seeded into an organization that does not already have the pipeline.
  */
 
+export type BuiltinPipelineKind = PipelineKind | "fast-scan";
+
 export type BuiltinPipelineTemplate = {
-	kind: PipelineKind;
+	kind: BuiltinPipelineKind;
 	slug: string;
 	name: string;
 	yaml: string;
 	contentHash: string;
 };
 
-export const BUILTIN_DOCUMENT_NAME: Record<PipelineKind, string> = {
+export const BUILTIN_DOCUMENT_NAME: Record<BuiltinPipelineKind, string> = {
 	full: "full-scan-programmatic",
+	"fast-scan": "fast-scan-programmatic",
 	delta: "delta-scan-programmatic",
 	research: "security-research-programmatic",
 	"tob-goal": "tob-goal-programmatic",
@@ -46,7 +52,9 @@ const resolvePipelinesV3Dir = (): string | null => {
 	return null;
 };
 
-const loadGeneratedTemplate = (kind: PipelineKind): BuiltinPipelineTemplate | null => {
+const loadGeneratedTemplate = (
+	kind: BuiltinPipelineKind,
+): BuiltinPipelineTemplate | null => {
 	const dir = resolvePipelinesV3Dir();
 	if (!dir) return null;
 	const fileName = `${kind}.yaml`;
@@ -110,15 +118,22 @@ export const loadBuiltinPipelineTemplates = (): BuiltinPipelineTemplate[] => {
 	}
 
 	if (fallbacks.length > 0) {
-		return fallbacks.map(([kind, document]) => buildTemplateFromV2(kind, document));
+		const fallbackTemplates = fallbacks.map(([kind, document]) =>
+			buildTemplateFromV2(kind, document),
+		);
+		const fastScan = loadGeneratedTemplate("fast-scan");
+		return fastScan ? [...fallbackTemplates, fastScan] : fallbackTemplates;
 	}
-	return results;
+	const fastScan = loadGeneratedTemplate("fast-scan");
+	return fastScan ? [...results, fastScan] : results;
 };
 
 export const loadBuiltinPipelineTemplate = (
-	kind: PipelineKind,
+	kind: BuiltinPipelineKind,
 ): BuiltinPipelineTemplate => {
-	const template = loadBuiltinPipelineTemplates().find((item) => item.kind === kind);
+	const template = loadBuiltinPipelineTemplates().find(
+		(item) => item.kind === kind,
+	);
 	if (!template) {
 		throw new Error(`No built-in pipeline template for kind "${kind}"`);
 	}

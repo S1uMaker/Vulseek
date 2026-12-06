@@ -102,7 +102,7 @@ Prefer boundaries in this order:
    Consider:
 
    - API server, web app, worker, CLI, frontend, backend, core library, language binding, integration provider, platform adapter, deployment or infrastructure component
-   - unauthenticated user-facing code, authenticated user actions, admin-only functionality, internal service-to-service code, sandboxed execution, plugin runtime, LLM agent/runtime, supply-chain or build logic, smart contract/on-chain execution
+   - unauthenticated user-facing code, authenticated user actions, admin-only functionality, internal service-to-service code, sandboxed execution, plugin runtime, LLM agent/runtime, smart contract/on-chain execution
 
 5. Core responsibility and directory fallback
 
@@ -116,7 +116,7 @@ Large repositories may produce more than 20 modules when that is needed to prese
 
 When two splits are both reasonable, choose the one that better separates trust boundaries, runtime roles, privilege levels, language/runtime integration points, and sensitive responsibilities.
 
-When uncertain between merging and splitting, split if downstream module scanning would otherwise mix different trust boundaries, attacker-controlled inputs, runtime contexts, privilege levels, language/runtime integration points, or security responsibilities.
+**Do NOT split a single source file (or a tight header/implementation pair like `foo.c`/`foo.h`) into multiple modules that share the same `files` list.** Splitting one file into separate "parser", "serializer", and "object-model" modules multiplies downstream tasks by 3–5× without adding distinct file boundaries — downstream `attack-surface-model` and `identify-target` already distinguish those function groups within one module. For small repositories (< ~10 runtime source files), keep modules at the file/component level (typically 1–3 modules total).
 
 Do not split modules by individual functions, speculative vulnerabilities, or extra exploration done only to perfect the boundary.
 
@@ -127,7 +127,7 @@ Before writing module artifacts, review each candidate module for signs that it 
 A candidate module should be split when it combines multiple independent security surfaces, for example:
 
 - different external entrypoints, such as API endpoints, CLI commands, background workers, event consumers, webhooks, plugins, embedded runtimes, daemons, libraries, tools, or generated bindings
-- different execution environments, such as frontend, backend, worker, CLI, mobile, embedded, kernel, sandboxed, serverless, browser extension, build-time, or release-time code
+- different execution environments, such as frontend, backend, worker, CLI, mobile, embedded, kernel, sandboxed, serverless, or browser extension
 - different trust or privilege contexts, such as unauthenticated user paths, authenticated user paths, admin paths, internal service paths, privileged system paths, local-only tools, or third-party extension points
 - different data ownership or tenancy boundaries, such as user data, organization data, project/workspace data, credentials, secrets, billing data, audit data, cached data, or shared global state
 - different stateful subsystems, such as sessions, queues, schedulers, transactions, caches, locks, configuration, migrations, synchronization, retry/recovery, or lifecycle management
@@ -135,7 +135,7 @@ A candidate module should be split when it combines multiple independent securit
 - different input interpretation layers, such as request handling, command handling, file import, serialization, deserialization, validation, normalization, transformation, template rendering, or policy evaluation
 - different integration layers, such as SDKs, adapters, drivers, compatibility layers, language bindings, FFI, provider integrations, platform ports, or framework glue
 - different implementation families or backends, such as pure runtime logic, optimized backends, platform-specific implementations, optional feature implementations, generated adapters, or hardware/service-backed implementations
-- different operational surfaces, such as installer code, packaging, deployment, configuration, update flows, release tooling, CI/CD helpers, tests that execute runtime behavior, fuzz harnesses, or examples that expose real entrypoints
+- different operational surfaces, such as runtime installer code, update flows, or security-critical deployment controllers (do NOT split out routine unit tests, fuzz harnesses, example programs, or standard build/packaging scripts as separate modules)
 
 Use source-backed structural signals to split aggregate modules:
 
@@ -162,11 +162,12 @@ Exclude or downscope repository areas that are clearly noise for downstream secu
 - vendored dependencies, copied third-party source, submodules, and package manager caches
 - generated files, generated mirrors, build outputs, minified bundles, and compiled artifacts
 - documentation-only directories, screenshots, static media, and marketing assets
+- unit test suites (`tests/`, `*_test.*`, `*.spec.*`), benchmarks, example/demo programs (`examples/`), and fuzz harnesses/corpora (`fuzzing/`, `fuzz/`)
 - test fixtures, sample certificates, sample keys, corpora, golden files, snapshots, and large data assets
-- boilerplate packaging metadata with no install, build, signing, release, or dependency-resolution behavior
+- standard build, packaging, and CI boilerplate (`CMakeLists.txt`, `Makefile`, `*.pc.in`, `.github/workflows`, `package.json`) unless the repository itself is a build/packaging/CI tool or the user explicitly asks to audit it
 - compatibility aliases that only re-export another already-covered runtime area
 
-Do not create separate modules for pure noise areas unless they are explicitly part of the runtime attack surface, build pipeline, packaging trust boundary, fuzz/test harness behavior, or security configuration surface.
+Do not create separate modules for unit tests, examples, fuzz harnesses, docs, or routine build/packaging configuration unless the user explicitly requested auditing them or the repository itself is a build/CI/deployment tool. Keep small libraries and focused repositories compact (e.g., 1–3 core runtime modules rather than splitting support directories into extra modules).
 
 If a noisy area is intentionally included, explain why in module notes.
 
@@ -174,12 +175,12 @@ When an area contains both noise and security-relevant code, keep the security-r
 
 ## Priority Field
 
-Set numeric priority.
+Set numeric priority for emitted runtime modules:
 
-- `0`: externally reachable or security-critical module
-- `1`: high-value module with indirect exposure
+- `0`: externally reachable or security-critical core runtime module
+- `1`: high-value runtime module with indirect exposure
 - `2`: normal runtime logic
-- `3`: support, config, deployment, docs, tests, examples, generated code, or static assets
+- `3`: support, config, deployment, docs, tests, examples, fuzz harnesses, generated code, or static assets — **do NOT emit `priority: 3` modules into `modules[]`**; record those directories in `repository.json`'s `downrankedDirectories` instead (downstream stages skip `priority >= 3` modules).
 
 ## Boundaries
 

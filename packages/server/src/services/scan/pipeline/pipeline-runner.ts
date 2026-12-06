@@ -64,7 +64,11 @@ import {
 	transitionTaskStatusRepo,
 	updateTaskRepo,
 } from "../persistence/task.repo";
-import { readCandidateIdFromTaskInputArtifact } from "../persistence/task-artifact-resolver";
+import {
+	readCandidateIdFromTaskInputArtifact,
+	readTaskJsonArtifactForTask,
+} from "../persistence/task-artifact-resolver";
+import type { Task } from "../types";
 import { AGENT_RUNTIME_FILE_NAMES } from "../runtime/agent-runtime-files";
 import {
 	applyTaskEdgeArtifactInputFields,
@@ -73,9 +77,30 @@ import {
 	reconstructTaskLaunchInput,
 } from "../runtime/reconstruct-task-input";
 import {
+	type CandidateCluster,
 	collectDispatchedCandidateClusters,
 	isDuplicateCandidateCluster,
+	readCandidateArtifactPath,
+	readCandidateObject,
+	sameCandidateCluster,
+	toCandidateCluster,
 } from "./candidate-cluster-dedup";
+import {
+	computeRateLimitRetryBackoffMs,
+	isDuplicateTargetFingerprint,
+	isTransientRateLimitError,
+	MAX_TRANSIENT_RATE_LIMIT_RETRIES,
+	readModuleArtifactPath,
+	readModuleName,
+	readModulePriority,
+	readTargetArtifactPath,
+	selectPrioritizedModuleEntries,
+	shouldShortCircuitConvincedFalsePositiveCritique,
+	shouldShortCircuitFalsePositiveAnalysis,
+	shouldShortCircuitRefutedVerification,
+	type TargetFingerprint,
+	toTargetFingerprint,
+} from "./module-fanout-filter";
 import { createTaskIdForSource } from "../task-id";
 import { stampResearchFindingsMessageIdRepo } from "../persistence/research-finding.repo";
 import {
@@ -2063,6 +2088,9 @@ type JobRuntime<TPipelineContext extends PipelineContext> = {
 		}
 	>;
 	tokenUsageTurnIndex: Map<string, number>;
+	enqueuedCandidateClusters: CandidateCluster[];
+	enqueuedTargetFingerprints: TargetFingerprint[];
+	retryNotBeforeByTaskId: Map<string, number>;
 	launchingTaskIds: Set<string>;
 	wakeSignal: WakeSignal;
 	stopRequested: boolean;
@@ -3122,12 +3150,66 @@ const inspectActiveStageTask = async <TPipelineContext extends PipelineContext>(
 	});
 	if (completion.completed) {
 		if (completion.failed) {
+			const errorMessage = completion.errorMessage || "ACP task failed";
+			const nextAttempt = (task.attempt ?? 0) + 1;
+			if (
+				isTransientRateLimitError(errorMessage) &&
+				nextAttempt <= MAX_TRANSIENT_RATE_LIMIT_RETRIES
+			) {
+				if (task.containerName) {
+					await removeContainer(task.containerName).catch(() => {});
+				}
+				await releaseStageLaneRuntimeRepo(task.taskId).catch(() => {});
+				const taskDir = await stageCtx.taskDir().catch(() => null);
+				if (taskDir) {
+					await Promise.all([
+						fs.rm(path.join(taskDir, AGENT_RUNTIME_FILE_NAMES.stdin), {
+							force: true,
+						}),
+						fs.rm(path.join(taskDir, AGENT_RUNTIME_FILE_NAMES.stdout), {
+							force: true,
+						}),
+						fs.rm(path.join(taskDir, "output.json"), { force: true }),
+					]).catch(() => {});
+				}
+				const backoffMs = computeRateLimitRetryBackoffMs(nextAttempt);
+				const requeued = await transitionTaskStatusRepo({
+					taskId: task.taskId,
+					from: ["running", "starting", "launched"],
+					to: "pending",
+					patch: {
+						attempt: nextAttempt,
+						containerName: null,
+						containerIndex: null,
+						threadId: null,
+						errorMessage: `Rate limited (429); retrying ${nextAttempt}/${MAX_TRANSIENT_RATE_LIMIT_RETRIES} after ${Math.round(backoffMs / 1000)}s: ${errorMessage}`,
+					},
+				});
+				if (requeued) {
+					runtime.retryNotBeforeByTaskId.set(
+						task.taskId,
+						Date.now() + backoffMs,
+					);
+					logPipelineEvent("stage.rate_limit_retry", {
+						scanJobId: runtime.ctx.scanJobId,
+						pipelineName: runtime.pipeline.name,
+						stageName: stageState.stageName,
+						taskId: task.taskId,
+						taskName: task.name,
+						attempt: nextAttempt,
+						maxAttempts: MAX_TRANSIENT_RATE_LIMIT_RETRIES,
+						backoffMs,
+						errorMessage,
+					});
+					return true;
+				}
+			}
 			await persistTerminalFailure(
 				stageState.stage,
 				runtime.ctx,
 				stageCtx,
 				input,
-				new Error(completion.errorMessage || "ACP task failed"),
+				new Error(errorMessage),
 			);
 			await maybeMarkTaskStageGroupExited(task.taskId, runtime);
 			return true;
@@ -3487,6 +3569,13 @@ const launchPendingStageTasks = async <
 		) {
 			continue;
 		}
+		const retryNotBefore = runtime.retryNotBeforeByTaskId.get(pending.taskId);
+		if (retryNotBefore !== undefined) {
+			if (Date.now() < retryNotBefore) {
+				continue;
+			}
+			runtime.retryNotBeforeByTaskId.delete(pending.taskId);
+		}
 		if (
 			!shouldLaunchStageTask({
 				persistent,
@@ -3541,6 +3630,91 @@ const launchPendingStageTasks = async <
 	}
 
 	return launchedCount;
+};
+
+const resolveCandidateObjectForTaskInput = async (
+	task: Pick<Task, "scanJobId" | "stageName" | "name" | "taskId">,
+	input: unknown,
+): Promise<Record<string, unknown> | null> => {
+	const inline = readCandidateObject(input);
+	if (inline) return inline;
+	const candidatePath = readCandidateArtifactPath(input);
+	if (!candidatePath) return null;
+	const loaded = await readTaskJsonArtifactForTask(task, candidatePath).catch(
+		() => null,
+	);
+	return readCandidateObject(loaded);
+};
+
+const resolveCandidateObjectForAnalyzeTask = async (
+	task: Task,
+): Promise<Record<string, unknown> | null> => {
+	const direct = await readTaskJsonArtifactForTask(
+		task,
+		"/task/inputs/candidate.json",
+	).catch(() => null);
+	const parsedDirect = readCandidateObject(direct);
+	if (parsedDirect) return parsedDirect;
+	const reconstructed = await reconstructTaskInput(task).catch(() => null);
+	return await resolveCandidateObjectForTaskInput(task, reconstructed);
+};
+
+const loadDispatchedAnalyzeCandidateClusters = async (scanJobId: string) => {
+	const analyzeTasks = await listTasksByScanJobAndStageRepo({
+		scanJobId,
+		stageName: "analyze-finding",
+	});
+	return collectDispatchedCandidateClusters(
+		await Promise.all(
+			analyzeTasks.map(async (task) => ({
+				input: await resolveCandidateObjectForAnalyzeTask(task),
+			})),
+		),
+	);
+};
+
+const shouldDeduplicateCandidateEdge = (edge: {
+	from: { id: string };
+	to: { id: string };
+}) => edge.to.id === "analyze-finding" && edge.from.id !== "critique-finding";
+
+const shouldDeduplicateTargetEdge = (edge: {
+	from: { id: string };
+	to: { id: string };
+}) => edge.from.id === "identify-target" && edge.to.id === "scan-target";
+
+const resolveTargetFingerprintForTaskInput = async (
+	producerTask: Task,
+	nextInput: unknown,
+): Promise<TargetFingerprint | null> => {
+	const direct = toTargetFingerprint(nextInput);
+	if (direct) return direct;
+	const targetPath = readTargetArtifactPath(nextInput);
+	if (!targetPath) return null;
+	const artifact = await readTaskJsonArtifactForTask(
+		producerTask,
+		targetPath,
+	).catch(() => null);
+	return toTargetFingerprint(artifact);
+};
+
+const loadDispatchedScanTargetFingerprints = async (
+	scanJobId: string,
+): Promise<TargetFingerprint[]> => {
+	const scanTasks = await listTasksByScanJobAndStageRepo({
+		scanJobId,
+		stageName: "scan-target",
+	});
+	const resolved = await Promise.all(
+		scanTasks.map(async (task) => {
+			const artifact = await readTaskJsonArtifactForTask(
+				task,
+				"/task/inputs/target.json",
+			).catch(() => null);
+			return toTargetFingerprint(artifact);
+		}),
+	);
+	return resolved.filter((item): item is TargetFingerprint => item !== null);
 };
 
 const materializeOutputQueueExecution = async <
@@ -3603,31 +3777,45 @@ const materializeOutputQueueExecution = async <
 	if (nextInput == null) {
 		return { action: "wait" };
 	}
-	if (edge.to.id === "analyze-finding") {
+	if (shouldDeduplicateCandidateEdge(edge)) {
 		// Sibling scan-target lenses report the same root cause on the same
 		// lines; only the first copy of each cluster runs the analysis chain.
+		// Never deduplicate critic-feedback returns (critique-finding -> analyze-finding).
 		// Must happen here — AFTER the index-faithful reconstruction of this
-		// item (a transformOutput filter would shift enqueue indexes and
-		// dispatch the wrong candidates) and BEFORE task creation, so copies
-		// never consume analyze tasks. Copies stay in the candidates list
-		// (synced without an analysisTaskId).
-		const analyzeTasks = await listTasksByScanJobAndStageRepo({
-			scanJobId: runtime.ctx.scanJobId,
-			stageName: "analyze-finding",
-		});
-		const dispatchedClusters = collectDispatchedCandidateClusters(
-			await Promise.all(
-				analyzeTasks.map(async (task) => ({
-					input: await reconstructTaskInput(task).catch(() => null),
-				})),
-			),
+		// item and BEFORE task creation, so copies never consume analyze tasks.
+		const dispatchedClusters = await loadDispatchedAnalyzeCandidateClusters(
+			runtime.ctx.scanJobId,
 		);
-		if (isDuplicateCandidateCluster(nextInput, dispatchedClusters)) {
+		const candidateObject = await resolveCandidateObjectForTaskInput(
+			producer,
+			nextInput,
+		);
+		if (isDuplicateCandidateCluster(candidateObject, dispatchedClusters)) {
 			logPipelineEvent("downstream.duplicate_candidate_consumed", {
 				scanJobId: runtime.ctx.scanJobId,
 				edgeName: job.edgeName,
 				messageId: job.messageId,
 				itemIndex: job.itemIndex,
+			});
+			return { action: "consumed" };
+		}
+	}
+	if (shouldDeduplicateTargetEdge(edge)) {
+		const dispatchedTargets = await loadDispatchedScanTargetFingerprints(
+			runtime.ctx.scanJobId,
+		);
+		const targetFingerprint = await resolveTargetFingerprintForTaskInput(
+			producer,
+			nextInput,
+		);
+		if (isDuplicateTargetFingerprint(targetFingerprint, dispatchedTargets)) {
+			logPipelineEvent("downstream.duplicate_target_consumed", {
+				scanJobId: runtime.ctx.scanJobId,
+				edgeName: job.edgeName,
+				messageId: job.messageId,
+				itemIndex: job.itemIndex,
+				filePath: targetFingerprint?.filePath ?? null,
+				line: targetFingerprint?.line ?? null,
 			});
 			return { action: "consumed" };
 		}
@@ -4204,6 +4392,9 @@ const ensureJobRuntime = <TPipelineContext extends PipelineContext>(
 		),
 		runningStdoutSnapshots: new Map(),
 		tokenUsageTurnIndex: new Map(),
+		enqueuedCandidateClusters: [],
+		enqueuedTargetFingerprints: [],
+		retryNotBeforeByTaskId: new Map(),
 		launchingTaskIds: new Set(),
 		wakeSignal: new WakeSignal(),
 		stopRequested: false,
@@ -4287,6 +4478,56 @@ const dispatchPipelineDownstreamInternal = async <
 	routeKey?: string | null,
 ) => {
 	await assertScanJobNotCancelled(runtime.ctx);
+	if (
+		stageName === "analyze-finding" &&
+		shouldShortCircuitFalsePositiveAnalysis(stageOutput)
+	) {
+		logPipelineEvent("downstream.false_positive_short_circuited", {
+			scanJobId: runtime.ctx.scanJobId,
+			pipelineName: runtime.pipeline.name,
+			fromStageName: stageName,
+			fromTaskId,
+			fromMessageId,
+		});
+		return;
+	}
+	if (stageName === "critique-finding") {
+		const criticTask = await findTaskByIdRepo(fromTaskId).catch(() => null);
+		const draftAnalysis = criticTask
+			? await readTaskJsonArtifactForTask(
+					criticTask,
+					"/task/inputs/analysis.json",
+				).catch(() => null)
+			: null;
+		if (
+			shouldShortCircuitConvincedFalsePositiveCritique(
+				stageOutput,
+				draftAnalysis,
+			)
+		) {
+			logPipelineEvent("downstream.false_positive_critique_short_circuited", {
+				scanJobId: runtime.ctx.scanJobId,
+				pipelineName: runtime.pipeline.name,
+				fromStageName: stageName,
+				fromTaskId,
+				fromMessageId,
+			});
+			return;
+		}
+	}
+	if (
+		stageName === "verify-finding" &&
+		shouldShortCircuitRefutedVerification(stageOutput)
+	) {
+		logPipelineEvent("downstream.refuted_verification_short_circuited", {
+			scanJobId: runtime.ctx.scanJobId,
+			pipelineName: runtime.pipeline.name,
+			fromStageName: stageName,
+			fromTaskId,
+			fromMessageId,
+		});
+		return;
+	}
 	let effectiveRouteKey = routeKey;
 	const downstreamEdges = getDownstreamEdges(runtime.pipeline, stageName);
 	const routedEdges = downstreamEdges.filter((edge) => edge.route);
@@ -4416,7 +4657,133 @@ const dispatchPipelineDownstreamInternal = async <
 			groupInstanceId: downstreamGroupInstanceId,
 		};
 		const queue = downstreamQueue.getQueue(queueScope);
-		for (const [itemIndex] of downstreamInputs.entries()) {
+		const dedupCandidatesAtEnqueue =
+			Boolean(fromTask) && shouldDeduplicateCandidateEdge(edge);
+		const knownCandidateClusters = dedupCandidatesAtEnqueue
+			? [
+					...(await loadDispatchedAnalyzeCandidateClusters(
+						runtime.ctx.scanJobId,
+					)),
+					...runtime.enqueuedCandidateClusters,
+				]
+			: [];
+		const dedupTargetsAtEnqueue =
+			Boolean(fromTask) && shouldDeduplicateTargetEdge(edge);
+		const knownTargetFingerprints = dedupTargetsAtEnqueue
+			? [
+					...(await loadDispatchedScanTargetFingerprints(
+						runtime.ctx.scanJobId,
+					)),
+					...runtime.enqueuedTargetFingerprints,
+				]
+			: [];
+		let entriesToEnqueue: Array<[number, unknown]> = [
+			...downstreamInputs.entries(),
+		];
+		let skippedLowPriorityModuleCount = 0;
+		if (
+			fromTask &&
+			edge.from.id === "repository-profile" &&
+			downstreamInputs.some((item) => readModuleArtifactPath(item) !== null)
+		) {
+			const moduleEntries = await Promise.all(
+				downstreamInputs.map(async (item, itemIndex) => {
+					const modulePath = readModuleArtifactPath(item);
+					const moduleObj = modulePath
+						? await readTaskJsonArtifactForTask(fromTask, modulePath).catch(
+								() => null,
+							)
+						: null;
+					return {
+						itemIndex,
+						item,
+						priority: readModulePriority(moduleObj),
+						name: readModuleName(moduleObj),
+					};
+				}),
+			);
+			const { selected, skipped } =
+				selectPrioritizedModuleEntries(moduleEntries);
+			skippedLowPriorityModuleCount = skipped.length;
+			for (const entry of skipped) {
+				logPipelineEvent("downstream.low_priority_module_skipped", {
+					scanJobId: runtime.ctx.scanJobId,
+					pipelineName: runtime.pipeline.name,
+					edgeName: edge.name,
+					fromTaskId,
+					itemIndex: entry.itemIndex,
+					moduleName: entry.name,
+					priority: entry.priority,
+				});
+			}
+			entriesToEnqueue = selected.map((entry) => [entry.itemIndex, entry.item]);
+		}
+		let enqueuedCount = 0;
+		let skippedDuplicateCount = 0;
+		for (const [itemIndex, downstreamItem] of entriesToEnqueue) {
+			if (dedupCandidatesAtEnqueue && fromTask) {
+				const candidateObj = await resolveCandidateObjectForTaskInput(
+					fromTask,
+					downstreamItem,
+				);
+				const cluster = toCandidateCluster(candidateObj);
+				if (
+					cluster &&
+					knownCandidateClusters.some((existing) =>
+						sameCandidateCluster(cluster, existing),
+					)
+				) {
+					skippedDuplicateCount += 1;
+					logPipelineEvent("downstream.duplicate_candidate_skipped_enqueue", {
+						scanJobId: runtime.ctx.scanJobId,
+						pipelineName: runtime.pipeline.name,
+						edgeName: edge.name,
+						fromStageName: stageName,
+						toStageName: edge.to.id,
+						fromTaskId,
+						fromMessageId,
+						itemIndex,
+						filePath: cluster.filePath,
+						line: cluster.line,
+					});
+					continue;
+				}
+				if (cluster) {
+					knownCandidateClusters.push(cluster);
+					runtime.enqueuedCandidateClusters.push(cluster);
+				}
+			}
+			if (dedupTargetsAtEnqueue && fromTask) {
+				const targetFingerprint = await resolveTargetFingerprintForTaskInput(
+					fromTask,
+					downstreamItem,
+				);
+				if (
+					isDuplicateTargetFingerprint(
+						targetFingerprint,
+						knownTargetFingerprints,
+					)
+				) {
+					skippedDuplicateCount += 1;
+					logPipelineEvent("downstream.duplicate_target_skipped_enqueue", {
+						scanJobId: runtime.ctx.scanJobId,
+						pipelineName: runtime.pipeline.name,
+						edgeName: edge.name,
+						fromStageName: stageName,
+						toStageName: edge.to.id,
+						fromTaskId,
+						fromMessageId,
+						itemIndex,
+						filePath: targetFingerprint?.filePath ?? null,
+						line: targetFingerprint?.line ?? null,
+					});
+					continue;
+				}
+				if (targetFingerprint) {
+					knownTargetFingerprints.push(targetFingerprint);
+					runtime.enqueuedTargetFingerprints.push(targetFingerprint);
+				}
+			}
 			await downstreamQueue.enqueueOutput(
 				{
 					messageId: fromMessageId,
@@ -4425,6 +4792,7 @@ const dispatchPipelineDownstreamInternal = async <
 				},
 				queueScope,
 			);
+			enqueuedCount += 1;
 			logPipelineEvent("loop.downstream_enqueued", {
 				scanJobId: runtime.ctx.scanJobId,
 				pipelineName: runtime.pipeline.name,
@@ -4445,7 +4813,11 @@ const dispatchPipelineDownstreamInternal = async <
 			edgeName: edge.name,
 			fromStageName: stageName,
 			toStageName: edge.to.id,
-			taskCount: downstreamInputs.length,
+			taskCount: enqueuedCount,
+			...(skippedDuplicateCount > 0 ? { skippedDuplicateCount } : {}),
+			...(skippedLowPriorityModuleCount > 0
+				? { skippedLowPriorityModuleCount }
+				: {}),
 		});
 		await notifyStageInboundMessageCount(
 			runtime,
