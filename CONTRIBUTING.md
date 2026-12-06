@@ -50,13 +50,13 @@ feat: add new feature
 
 ## Setup
 
-Before you start, please make the clone based on the `canary` branch, since the `main` branch is the source of truth and should always reflect the latest stable release, also the PRs will be merged to the `canary` branch.
+Before you start, sync with the `main` branch, since `main` is the source of truth.
 
 We use Node v20.16.0 and recommend this specific version. If you have nvm installed, you can run `nvm install 20.16.0 && nvm use` in the root directory.
 
 ```bash
 git clone https://github.com/S1uMaker/Vulseek.git
-cd vulseek
+cd Vulseek
 pnpm install
 cp apps/vulseek/.env.example apps/vulseek/.env
 ```
@@ -98,19 +98,19 @@ pnpm run vulseek:build
 
 ## Docker
 
-Release images are built by GitHub Actions and published to GitHub Container Registry as `ghcr.io/fuzzing-peach/vulseek:latest`. The workflow runs only for `v*` tag pushes and uses the built-in `GITHUB_TOKEN` with `packages: write` permission, so no Docker Hub credentials are required.
+Release images are built by GitHub Actions and published to GitHub Container Registry as `ghcr.io/s1umaker/vulseek:latest`. The workflow runs only for `v*` tag pushes and uses the built-in `GITHUB_TOKEN` with `packages: write` permission, so no Docker Hub credentials are required.
 
-For local development, start the dependency services and run the app on the host :
+For local development, start the dependency services and run the app on the host:
 
 ```bash
-./dev.sh start          # postgres / redis / traefik
+./dev.sh start          # postgres / redis
 pnpm run vulseek:dev    # the app itself on http://localhost:3000
 ```
 
-To run the published release image locally without building it:
+For production/server deployment using Docker Compose, see [DEPLOY.md](DEPLOY.md):
 
 ```bash
-./run.sh start
+docker compose -f deploy/docker-compose.yml up -d --build
 ```
 
 ## Password Reset
@@ -156,34 +156,17 @@ curl -sSL "https://github.com/buildpacks/pack/releases/download/v0.35.0/pack-v0.
 
 ## Pull Request
 
-- The `canary` branch is the source of truth and should always reflect the latest stable release.
-- Create a new branch for each feature or bug fix.
+- Keep `main` as the source of truth.
 - Make sure to add tests for your changes.
-- Make sure to update the documentation for any changes Go to the [docs.vulseek.com](https://docs.vulseek.com) website to see the changes.
+- Update relevant documentation (such as [README.md](README.md), [DEPLOY.md](DEPLOY.md), or [AGENTS.md](AGENTS.md)) when behavior changes.
 - When creating a pull request, please provide a clear and concise description of the changes made.
-- If you include a video or screenshot, would be awesome so we can see the changes in action.
+- If you include a video or screenshot, it helps reviewers see the changes in action.
 - If your pull request fixes an open issue, please reference the issue in the pull request description.
-- Once your pull request is merged, you will be automatically added as a contributor to the project.
 
 **Important Considerations for Pull Requests:**
 
 - **Focus and Scope:** Each Pull Request should ideally address a single, well-defined problem or introduce one new feature. This greatly facilitates review and reduces the chances of introducing unintended side effects.
 - **Avoid Unfocused Changes:** Please avoid submitting Pull Requests that contain only minor changes such as whitespace adjustments, IDE-generated formatting, or removal of unused variables, unless these are part of a larger, clearly defined refactor or a dedicated "cleanup" Pull Request that addresses a specific `good first issue` or maintenance task.
-- **Issue Association:** For any significant change, it's highly recommended to open an issue first to discuss the proposed solution with the community and maintainers. This ensures alignment and avoids duplicated effort. If your PR resolves an existing issue, please link it in the description (e.g., `Fixes #123`, `Closes #456`).
+- **Issue Association:** For any significant change, it's highly recommended to open an issue first to discuss the proposed solution with the maintainers. If your PR resolves an existing issue, please link it in the description (e.g., `Fixes #123`, `Closes #456`).
 
 Thank you for your contribution!
-
-## Templates
-
-To add a new template, go to `https://github.com/Vulseek/templates` repository and read the README.md file.
-
-### Recommendations
-
-- Use the same name of the folder as the id of the template.
-- The logo should be in the public folder.
-- If you want to show a domain in the UI, please add the `_HOST` suffix at the end of the variable name.
-- Test first on a vps or a server to make sure the template works.
-
-## Docs & Website
-
-To contribute to the Vulseek docs or website, please go to this [repository](https://github.com/Vulseek/website).

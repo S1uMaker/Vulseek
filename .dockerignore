@@ -23,7 +23,7 @@ vulseek-data
 vulseek-data/**
 # Host scan-context mounts. Docker still walks these trees to apply ignore
 # rules; root-owned agent-home files can fail the context send even when
-# ignored. Prefer ./run.sh build / a filtered context for local release builds.
+# ignored. Keep dev data excluded when building release images.
 vulseek-data-dev
 vulseek-data-dev/**
 **/vulseek-data-dev

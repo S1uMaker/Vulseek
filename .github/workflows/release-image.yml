@@ -10,7 +10,7 @@ permissions:
   packages: write
 
 env:
-  IMAGE_NAME: ghcr.io/fuzzing-peach/vulseek
+  IMAGE_NAME: ghcr.io/s1umaker/vulseek
 
 jobs:
   docker:
