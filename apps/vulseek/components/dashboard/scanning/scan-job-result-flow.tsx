@@ -1,4 +1,5 @@
-import { useEffect, useRef, useState } from "react";
+import { ArrowRight } from "lucide-react";
+import { useEffect, useId, useMemo, useRef, useState } from "react";
 import type { RouterOutputs } from "@/utils/api";
 import {
 	formatAnalysisResultLabel,
@@ -13,46 +14,195 @@ import {
 const formatSummaryCount = (value?: number | null) =>
 	new Intl.NumberFormat().format(value ?? 0);
 
-// ─── Recharts Sankey diagram (desktop) ───────────────────────────────────────
+const formatPercent = (part: number, total: number) => {
+	if (total <= 0) return "0%";
+	const pct = Math.round((part / total) * 100);
+	return `${pct}%`;
+};
 
 type FlowNode = { id: string; stage: string; label: string; count: number };
 type FlowLink = { source: string; target: string; count: number };
 type ScanResultSummary = RouterOutputs["scan"]["resultSummary"];
-type NodeColors = { fill: string; stroke: string; linkFill: string };
 
-const NODE_W = 140;
-const SVG_H = 340;
-const MARGIN_X = 16;
-const MARGIN_Y = 6;
-const NODE_MIN_H = 36;
-const COL_GAP = 10;
+type NodePalette = {
+	accent: string;
+	accentSoft: string;
+	cardClass: string;
+	badgeClass: string;
+	dotClass: string;
+};
 
-function layoutColumn(
+const NODE_PALETTES: Record<string, NodePalette> = {
+	analysis_real_vulnerability: {
+		accent: "#e11d48",
+		accentSoft: "#fb7185",
+		cardClass:
+			"border-rose-500/25 bg-rose-500/[0.045] hover:border-rose-500/50 dark:border-rose-400/25 dark:bg-rose-500/[0.09] dark:hover:border-rose-400/60",
+		badgeClass:
+			"bg-rose-500/15 text-rose-700 ring-1 ring-inset ring-rose-500/20 dark:bg-rose-500/20 dark:text-rose-200 dark:ring-rose-400/30",
+		dotClass: "bg-rose-500",
+	},
+	analysis_likely_vulnerability: {
+		accent: "#ea580c",
+		accentSoft: "#fb923c",
+		cardClass:
+			"border-orange-500/25 bg-orange-500/[0.045] hover:border-orange-500/50 dark:border-orange-400/25 dark:bg-orange-500/[0.09] dark:hover:border-orange-400/60",
+		badgeClass:
+			"bg-orange-500/15 text-orange-700 ring-1 ring-inset ring-orange-500/20 dark:bg-orange-500/20 dark:text-orange-200 dark:ring-orange-400/30",
+		dotClass: "bg-orange-500",
+	},
+	analysis_plausible_but_unproven: {
+		accent: "#d97706",
+		accentSoft: "#fbbf24",
+		cardClass:
+			"border-amber-500/25 bg-amber-500/[0.045] hover:border-amber-500/50 dark:border-amber-400/25 dark:bg-amber-500/[0.09] dark:hover:border-amber-400/60",
+		badgeClass:
+			"bg-amber-500/15 text-amber-700 ring-1 ring-inset ring-amber-500/20 dark:bg-amber-500/20 dark:text-amber-200 dark:ring-amber-400/30",
+		dotClass: "bg-amber-500",
+	},
+	analysis_false_positive: {
+		accent: "#64748b",
+		accentSoft: "#94a3b8",
+		cardClass:
+			"border-slate-400/25 bg-slate-500/[0.04] hover:border-slate-400/50 dark:border-slate-500/30 dark:bg-slate-400/[0.07] dark:hover:border-slate-400/50",
+		badgeClass:
+			"bg-slate-500/15 text-slate-700 ring-1 ring-inset ring-slate-500/20 dark:bg-slate-400/15 dark:text-slate-300 dark:ring-slate-400/25",
+		dotClass: "bg-slate-400",
+	},
+	verify_true: {
+		accent: "#059669",
+		accentSoft: "#34d399",
+		cardClass:
+			"border-emerald-500/25 bg-emerald-500/[0.045] hover:border-emerald-500/50 dark:border-emerald-400/25 dark:bg-emerald-500/[0.09] dark:hover:border-emerald-400/60",
+		badgeClass:
+			"bg-emerald-500/15 text-emerald-700 ring-1 ring-inset ring-emerald-500/20 dark:bg-emerald-500/20 dark:text-emerald-200 dark:ring-emerald-400/30",
+		dotClass: "bg-emerald-500",
+	},
+	verify_likely: {
+		accent: "#d97706",
+		accentSoft: "#fbbf24",
+		cardClass:
+			"border-amber-500/25 bg-amber-500/[0.045] hover:border-amber-500/50 dark:border-amber-400/25 dark:bg-amber-500/[0.09] dark:hover:border-amber-400/60",
+		badgeClass:
+			"bg-amber-500/15 text-amber-700 ring-1 ring-inset ring-amber-500/20 dark:bg-amber-500/20 dark:text-amber-200 dark:ring-amber-400/30",
+		dotClass: "bg-amber-500",
+	},
+	verify_false: {
+		accent: "#64748b",
+		accentSoft: "#94a3b8",
+		cardClass:
+			"border-slate-400/25 bg-slate-500/[0.04] hover:border-slate-400/50 dark:border-slate-500/30 dark:bg-slate-400/[0.07] dark:hover:border-slate-400/50",
+		badgeClass:
+			"bg-slate-500/15 text-slate-700 ring-1 ring-inset ring-slate-500/20 dark:bg-slate-400/15 dark:text-slate-300 dark:ring-slate-400/25",
+		dotClass: "bg-slate-400",
+	},
+	triage_security_issue: {
+		accent: "#e11d48",
+		accentSoft: "#fb7185",
+		cardClass:
+			"border-rose-500/25 bg-rose-500/[0.045] hover:border-rose-500/50 dark:border-rose-400/25 dark:bg-rose-500/[0.09] dark:hover:border-rose-400/60",
+		badgeClass:
+			"bg-rose-500/15 text-rose-700 ring-1 ring-inset ring-rose-500/20 dark:bg-rose-500/20 dark:text-rose-200 dark:ring-rose-400/30",
+		dotClass: "bg-rose-500",
+	},
+	triage_non_security: {
+		accent: "#64748b",
+		accentSoft: "#94a3b8",
+		cardClass:
+			"border-slate-400/25 bg-slate-500/[0.04] hover:border-slate-400/50 dark:border-slate-500/30 dark:bg-slate-400/[0.07] dark:hover:border-slate-400/50",
+		badgeClass:
+			"bg-slate-500/15 text-slate-700 ring-1 ring-inset ring-slate-500/20 dark:bg-slate-400/15 dark:text-slate-300 dark:ring-slate-400/25",
+		dotClass: "bg-slate-400",
+	},
+	triage_hardening: {
+		accent: "#2563eb",
+		accentSoft: "#60a5fa",
+		cardClass:
+			"border-blue-500/25 bg-blue-500/[0.045] hover:border-blue-500/50 dark:border-blue-400/25 dark:bg-blue-500/[0.09] dark:hover:border-blue-400/60",
+		badgeClass:
+			"bg-blue-500/15 text-blue-700 ring-1 ring-inset ring-blue-500/20 dark:bg-blue-500/20 dark:text-blue-200 dark:ring-blue-400/30",
+		dotClass: "bg-blue-500",
+	},
+	triage_needs_review: {
+		accent: "#d97706",
+		accentSoft: "#fbbf24",
+		cardClass:
+			"border-amber-500/25 bg-amber-500/[0.045] hover:border-amber-500/50 dark:border-amber-400/25 dark:bg-amber-500/[0.09] dark:hover:border-amber-400/60",
+		badgeClass:
+			"bg-amber-500/15 text-amber-700 ring-1 ring-inset ring-amber-500/20 dark:bg-amber-500/20 dark:text-amber-200 dark:ring-amber-400/30",
+		dotClass: "bg-amber-500",
+	},
+};
+
+const DEFAULT_PALETTE: NodePalette = {
+	accent: "#64748b",
+	accentSoft: "#94a3b8",
+	cardClass:
+		"border-border bg-muted/30 hover:border-border/90 dark:bg-muted/20",
+	badgeClass: "bg-muted text-muted-foreground",
+	dotClass: "bg-muted-foreground/60",
+};
+
+const getNodePalette = (id: string): NodePalette =>
+	NODE_PALETTES[id] ?? DEFAULT_PALETTE;
+
+const ACTIVE_NODE_BASE_H = 56;
+const ACTIVE_NODE_MAX_EXTRA_H = 34;
+const ZERO_NODE_H = 36;
+const NODE_GAP = 10;
+const CANVAS_PAD_Y = 4;
+
+type PositionedNode = {
+	node: FlowNode;
+	x: number;
+	y: number;
+	h: number;
+	stageTotal: number;
+};
+
+function layoutColumnBalanced(
 	colNodes: FlowNode[],
 	colX: number,
-): Array<{ node: FlowNode; x: number; y: number; h: number }> {
-	if (colNodes.length === 0) return [];
-	const availH = SVG_H - MARGIN_Y * 2;
-	const totalGap = COL_GAP * (colNodes.length - 1);
-	const totalMinH = NODE_MIN_H * colNodes.length;
-	const extraH = Math.max(0, availH - totalMinH - totalGap);
-	const totalCount = colNodes.reduce((s, n) => s + (n.count || 0), 0);
-	let y = MARGIN_Y;
-	return colNodes.map((node) => {
-		const proportion =
-			totalCount > 0 ? (node.count || 0) / totalCount : 1 / colNodes.length;
-		const h = NODE_MIN_H + extraH * proportion;
-		const result = { node, x: colX, y, h };
-		y += h + COL_GAP;
-		return result;
+	maxNodeCount: number,
+): { items: PositionedNode[]; totalHeight: number; stageTotal: number } {
+	const stageTotal = colNodes.reduce((sum, n) => sum + (n.count || 0), 0);
+	let y = CANVAS_PAD_Y;
+	const items = colNodes.map((node) => {
+		const isActive = (node.count || 0) > 0;
+		const ratio =
+			isActive && maxNodeCount > 0 ? Math.sqrt(node.count / maxNodeCount) : 0;
+		const h = isActive
+			? Math.round(ACTIVE_NODE_BASE_H + ACTIVE_NODE_MAX_EXTRA_H * ratio)
+			: ZERO_NODE_H;
+		const item: PositionedNode = { node, x: colX, y, h, stageTotal };
+		y += h + NODE_GAP;
+		return item;
 	});
+	const totalHeight =
+		items.length > 0
+			? y - NODE_GAP + CANVAS_PAD_Y
+			: ZERO_NODE_H + CANVAS_PAD_Y * 2;
+	return { items, totalHeight, stageTotal };
 }
+
+type HoverTarget =
+	| { kind: "node"; nodeId: string }
+	| { kind: "link"; linkKey: string };
+
+type LinkTooltipState = {
+	sourceLabel: string;
+	targetLabel: string;
+	sourceColor: string;
+	targetColor: string;
+	count: number;
+	shareOfSource: string;
+	x: number;
+	y: number;
+};
 
 const SankeyFlowDiagram = ({
 	nodes,
 	links,
-	nodeColors,
-	defaultNodeColors,
 	formatLabel,
 	formatCount,
 	labelAnalysis,
@@ -61,312 +211,501 @@ const SankeyFlowDiagram = ({
 }: {
 	nodes: FlowNode[];
 	links: FlowLink[];
-	nodeColors: Record<string, NodeColors>;
-	defaultNodeColors: NodeColors;
 	formatLabel: (node: FlowNode) => string;
 	formatCount: (n?: number | null) => string;
 	labelAnalysis: string;
 	labelVerify: string;
 	labelTriage: string;
 }) => {
+	const gradientPrefix = useId().replace(/:/g, "");
 	const containerRef = useRef<HTMLDivElement>(null);
-	const [svgWidth, setSvgWidth] = useState(600);
-	const [tooltip, setTooltip] = useState<{
-		node: FlowNode;
-		x: number;
-		y: number;
-	} | null>(null);
+	const [containerWidth, setContainerWidth] = useState(760);
+	const [hovered, setHovered] = useState<HoverTarget | null>(null);
+	const [linkTooltip, setLinkTooltip] = useState<LinkTooltipState | null>(null);
 
 	useEffect(() => {
 		const el = containerRef.current;
 		if (!el) return;
+		const update = (w: number) => {
+			if (w > 0) setContainerWidth(Math.floor(w));
+		};
 		const obs = new ResizeObserver(([entry]) => {
-			if (!entry) return;
-			setSvgWidth(entry.contentRect.width);
+			if (entry) update(entry.contentRect.width);
 		});
 		obs.observe(el);
-		setSvgWidth(el.getBoundingClientRect().width);
+		update(el.getBoundingClientRect().width);
 		return () => obs.disconnect();
 	}, []);
 
-	// Fixed column x positions
-	const col0x = MARGIN_X;
-	const col1x = (svgWidth - NODE_W) / 2;
-	const col2x = svgWidth - MARGIN_X - NODE_W;
+	const layout = useMemo(() => {
+		const nodeW = Math.max(
+			156,
+			Math.min(206, Math.floor(containerWidth * 0.24)),
+		);
+		const col0x = 0;
+		const col1x = Math.round((containerWidth - nodeW) / 2);
+		const col2x = Math.max(col1x + nodeW + 32, containerWidth - nodeW);
 
-	// Split nodes by stage (preserve input order)
-	const analysisNodes = nodes.filter((n) => n.stage === "analysis");
-	const verifyNodes = nodes.filter((n) => n.stage === "verify");
-	const triageNodes = nodes.filter((n) => n.stage === "triage");
+		const analysisNodes = nodes.filter((n) => n.stage === "analysis");
+		const verifyNodes = nodes.filter((n) => n.stage === "verify");
+		const triageNodes = nodes.filter((n) => n.stage === "triage");
 
-	const col0Layout = layoutColumn(analysisNodes, col0x);
-	const col1Layout = layoutColumn(verifyNodes, col1x);
-	const col2Layout = layoutColumn(triageNodes, col2x);
+		const maxNodeCount = Math.max(1, ...nodes.map((n) => n.count || 0));
 
-	const layoutById = new Map(
-		[...col0Layout, ...col1Layout, ...col2Layout].map((item) => [
-			item.node.id,
-			item,
-		]),
-	);
+		const col0 = layoutColumnBalanced(analysisNodes, col0x, maxNodeCount);
+		const col1 = layoutColumnBalanced(verifyNodes, col1x, maxNodeCount);
+		const col2 = layoutColumnBalanced(triageNodes, col2x, maxNodeCount);
 
-	// Build bezier link ribbons
-	const srcOffsets = new Map<string, number>();
-	const tgtOffsets = new Map<string, number>();
+		const canvasHeight = Math.max(
+			col0.totalHeight,
+			col1.totalHeight,
+			col2.totalHeight,
+			160,
+		);
 
-	const activeLinks = links.filter(
-		(l) => l.count > 0 && layoutById.has(l.source) && layoutById.has(l.target),
-	);
+		const allPositioned = [...col0.items, ...col1.items, ...col2.items];
+		const byId = new Map(allPositioned.map((item) => [item.node.id, item]));
 
-	const renderedLinks = activeLinks
-		.map((link) => {
-			const src = layoutById.get(link.source);
-			const tgt = layoutById.get(link.target);
-			if (!src || !tgt) {
-				return null;
+		const activeLinks = links.filter(
+			(l) => l.count > 0 && byId.has(l.source) && byId.has(l.target),
+		);
+
+		// Compute a shared px-per-unit scale across both spans so the exact same
+		// candidate count keeps a uniform ribbon thickness from left to right.
+		const outTotals = new Map<string, number>();
+		const inTotals = new Map<string, number>();
+		for (const link of activeLinks) {
+			outTotals.set(
+				link.source,
+				(outTotals.get(link.source) ?? 0) + link.count,
+			);
+			inTotals.set(link.target, (inTotals.get(link.target) ?? 0) + link.count);
+		}
+
+		let pxPerUnit = 22;
+		for (const [id, total] of outTotals) {
+			const pos = byId.get(id);
+			if (pos && total > 0) {
+				pxPerUnit = Math.min(pxPerUnit, (pos.h - 14) / total);
 			}
-			const srcH =
-				src.node.count > 0 ? (src.h * link.count) / src.node.count : 0;
-			const tgtH =
-				tgt.node.count > 0 ? (tgt.h * link.count) / tgt.node.count : 0;
-			const srcOff = srcOffsets.get(link.source) ?? 0;
-			const tgtOff = tgtOffsets.get(link.target) ?? 0;
-			srcOffsets.set(link.source, srcOff + srcH);
-			tgtOffsets.set(link.target, tgtOff + tgtH);
-			const x0 = src.x + NODE_W;
-			const y0t = src.y + srcOff;
-			const y0b = y0t + srcH;
+		}
+		for (const [id, total] of inTotals) {
+			const pos = byId.get(id);
+			if (pos && total > 0) {
+				pxPerUnit = Math.min(pxPerUnit, (pos.h - 14) / total);
+			}
+		}
+		pxPerUnit = Math.max(4, pxPerUnit);
+
+		// Track stacked offsets centered vertically inside each node
+		const srcCursor = new Map<string, number>();
+		const tgtCursor = new Map<string, number>();
+		for (const [id, total] of outTotals) {
+			const pos = byId.get(id);
+			if (pos) {
+				const stackH = Math.min(pos.h - 10, total * pxPerUnit);
+				srcCursor.set(id, pos.y + (pos.h - stackH) / 2);
+			}
+		}
+		for (const [id, total] of inTotals) {
+			const pos = byId.get(id);
+			if (pos) {
+				const stackH = Math.min(pos.h - 10, total * pxPerUnit);
+				tgtCursor.set(id, pos.y + (pos.h - stackH) / 2);
+			}
+		}
+
+		// Sort links by target y to minimize crossings
+		const sortedLinks = [...activeLinks].sort((a, b) => {
+			const sa = byId.get(a.source)?.y ?? 0;
+			const sb = byId.get(b.source)?.y ?? 0;
+			if (sa !== sb) return sa - sb;
+			const ta = byId.get(a.target)?.y ?? 0;
+			const tb = byId.get(b.target)?.y ?? 0;
+			return ta - tb;
+		});
+
+		const renderedLinks = sortedLinks.map((link, idx) => {
+			const src = byId.get(link.source)!;
+			const tgt = byId.get(link.target)!;
+			const ribbonH = Math.max(6, link.count * pxPerUnit);
+
+			const y0t = srcCursor.get(link.source) ?? src.y + src.h / 2 - ribbonH / 2;
+			const y1t = tgtCursor.get(link.target) ?? tgt.y + tgt.h / 2 - ribbonH / 2;
+			srcCursor.set(link.source, y0t + ribbonH);
+			tgtCursor.set(link.target, y1t + ribbonH);
+
+			const y0b = y0t + ribbonH;
+			const y1b = y1t + ribbonH;
+			const x0 = src.x + nodeW;
 			const x1 = tgt.x;
-			const y1t = tgt.y + tgtOff;
-			const y1b = y1t + tgtH;
-			const cx = (x0 + x1) / 2;
-			const d = [
+			const dx = (x1 - x0) * 0.48;
+
+			const fillPath = [
 				`M ${x0} ${y0t}`,
-				`C ${cx} ${y0t}, ${cx} ${y1t}, ${x1} ${y1t}`,
+				`C ${x0 + dx} ${y0t}, ${x1 - dx} ${y1t}, ${x1} ${y1t}`,
 				`L ${x1} ${y1b}`,
-				`C ${cx} ${y1b}, ${cx} ${y0b}, ${x0} ${y0b}`,
+				`C ${x1 - dx} ${y1b}, ${x0 + dx} ${y0b}, ${x0} ${y0b}`,
 				"Z",
 			].join(" ");
-			const colors = nodeColors[link.target] ?? defaultNodeColors;
-			return { key: `${link.source}-${link.target}`, d, colors };
-		})
-		.filter((link): link is NonNullable<typeof link> => Boolean(link));
 
-	const renderNodes = (colLayout: ReturnType<typeof layoutColumn>) =>
-		colLayout.map(({ node, x, y, h }) => {
-			const colors = nodeColors[node.id] ?? defaultNodeColors;
-			const label = formatLabel(node);
-			const labelY = h >= 44 ? y + 18 : y + h / 2 + 5;
-			const countY = y + Math.min(h - 8, 40);
-			return (
-				<g
-					key={node.id}
-					style={{ cursor: "default" }}
-					onMouseEnter={(e) => {
-						const rect = containerRef.current?.getBoundingClientRect();
-						if (rect) {
-							setTooltip({
-								node,
-								x: e.clientX - rect.left,
-								y: e.clientY - rect.top,
-							});
-						}
-					}}
-					onMouseLeave={() => setTooltip(null)}
-				>
-					<rect
-						x={x}
-						y={y}
-						width={NODE_W}
-						height={h}
-						rx={5}
-						fill={colors.fill}
-						stroke={colors.stroke}
-						strokeWidth={1.5}
-					/>
-					{h >= 22 && (
-						<text
-							x={x + 10}
-							y={labelY}
-							fontSize={12}
-							fontWeight={500}
-							fill="currentColor"
-							style={{ fontFamily: "inherit" }}
-						>
-							{label}
-						</text>
-					)}
-					{h >= 44 && (
-						<text
-							x={x + 10}
-							y={countY}
-							fontSize={13}
-							fontWeight={600}
-							fill="currentColor"
-							opacity={0.65}
-							style={{ fontFamily: "inherit" }}
-						>
-							{formatCount(node.count)}
-						</text>
-					)}
-				</g>
-			);
+			const topEdgePath = `M ${x0} ${y0t} C ${x0 + dx} ${y0t}, ${x1 - dx} ${y1t}, ${x1} ${y1t}`;
+			const bottomEdgePath = `M ${x0} ${y0b} C ${x0 + dx} ${y0b}, ${x1 - dx} ${y1b}, ${x1} ${y1b}`;
+
+			const midX = (x0 + x1) / 2;
+			const midY = ((y0t + y0b) / 2 + (y1t + y1b) / 2) / 2;
+
+			return {
+				key: `${link.source}__${link.target}`,
+				gradId: `${gradientPrefix}-link-${idx}`,
+				link,
+				src,
+				tgt,
+				srcPalette: getNodePalette(link.source),
+				tgtPalette: getNodePalette(link.target),
+				fillPath,
+				topEdgePath,
+				bottomEdgePath,
+				ribbonH,
+				midX,
+				midY,
+			};
 		});
+
+		return {
+			nodeW,
+			col0x,
+			col1x,
+			col2x,
+			col0,
+			col1,
+			col2,
+			allPositioned,
+			canvasHeight,
+			renderedLinks,
+		};
+	}, [containerWidth, gradientPrefix, links, nodes]);
+
+	const isLinkHighlighted = (item: (typeof layout.renderedLinks)[number]) => {
+		if (!hovered) return false;
+		if (hovered.kind === "link") return hovered.linkKey === item.key;
+		return (
+			item.link.source === hovered.nodeId || item.link.target === hovered.nodeId
+		);
+	};
+
+	const isNodeConnectedToHover = (nodeId: string) => {
+		if (!hovered) return true;
+		if (hovered.kind === "node") {
+			if (hovered.nodeId === nodeId) return true;
+			return layout.renderedLinks.some(
+				(r) =>
+					(r.link.source === hovered.nodeId && r.link.target === nodeId) ||
+					(r.link.target === hovered.nodeId && r.link.source === nodeId),
+			);
+		}
+		return layout.renderedLinks.some(
+			(r) =>
+				r.key === hovered.linkKey &&
+				(r.link.source === nodeId || r.link.target === nodeId),
+		);
+	};
+
+	const columns = [
+		{
+			step: "01",
+			label: labelAnalysis,
+			x: layout.col0x,
+			total: layout.col0.stageTotal,
+		},
+		{
+			step: "02",
+			label: labelVerify,
+			x: layout.col1x,
+			total: layout.col1.stageTotal,
+		},
+		{
+			step: "03",
+			label: labelTriage,
+			x: layout.col2x,
+			total: layout.col2.stageTotal,
+		},
+	];
+
+	const arrow0x = Math.round(
+		(layout.col0x + layout.nodeW + layout.col1x) / 2 - 8,
+	);
+	const arrow1x = Math.round(
+		(layout.col1x + layout.nodeW + layout.col2x) / 2 - 8,
+	);
 
 	return (
 		<div className="hidden w-full md:block" ref={containerRef}>
-			{/* Column headers */}
-			<div className="relative mb-1 h-6">
-				<span
-					className="absolute text-sm font-semibold uppercase tracking-wide text-muted-foreground"
-					style={{ left: col0x }}
-				>
-					{labelAnalysis}
-				</span>
-				<span
-					className="absolute text-sm font-semibold uppercase tracking-wide text-muted-foreground"
-					style={{
-						left: col1x,
-						width: NODE_W,
-						textAlign: "center",
-					}}
-				>
-					{labelVerify}
-				</span>
-				<span
-					className="absolute text-sm font-semibold uppercase tracking-wide text-muted-foreground"
-					style={{
-						left: col2x,
-						width: NODE_W,
-						textAlign: "right",
-					}}
-				>
-					{labelTriage}
-				</span>
-			</div>
-			<div className="relative">
-				<svg width={svgWidth} height={SVG_H} style={{ overflow: "visible" }}>
-					{/* Links (drawn behind nodes) */}
-					{renderedLinks.map(({ key, d, colors }) => (
-						<path
-							key={key}
-							d={d}
-							fill={colors.linkFill}
-							fillOpacity={0.22}
-							stroke="none"
-						/>
-					))}
-					{/* Nodes */}
-					{renderNodes(col0Layout)}
-					{renderNodes(col1Layout)}
-					{renderNodes(col2Layout)}
-				</svg>
-				{/* Hover tooltip */}
-				{tooltip && (
+			{/* Unified stage header bar aligned directly above each column */}
+			<div className="relative mb-3 h-8">
+				{columns.map((col) => (
 					<div
-						className="pointer-events-none absolute z-50 rounded-md border bg-popover px-3 py-2 text-sm shadow-md"
-						style={{ left: tooltip.x + 14, top: tooltip.y - 24 }}
+						key={col.step}
+						className="absolute top-0 flex h-8 items-center justify-between rounded-lg border border-border/60 bg-muted/40 px-2.5"
+						style={{ left: col.x, width: layout.nodeW }}
 					>
-						<div className="font-medium">{formatLabel(tooltip.node)}</div>
-						<div className="text-muted-foreground">
-							{formatCount(tooltip.node.count)}
+						<div className="flex min-w-0 items-center gap-1.5">
+							<span className="font-mono text-[10px] font-medium text-muted-foreground/75">
+								{col.step}
+							</span>
+							<span className="truncate text-xs font-semibold tracking-wide text-foreground/90 uppercase">
+								{col.label}
+							</span>
+						</div>
+						<span className="ml-2 shrink-0 rounded-md bg-background/80 px-1.5 py-0.5 text-[11px] font-semibold text-muted-foreground tabular-nums ring-1 ring-inset ring-border/50">
+							{formatCount(col.total)}
+						</span>
+					</div>
+				))}
+				<div
+					className="pointer-events-none absolute top-2 text-muted-foreground/50"
+					style={{ left: arrow0x }}
+				>
+					<ArrowRight className="size-4" />
+				</div>
+				<div
+					className="pointer-events-none absolute top-2 text-muted-foreground/50"
+					style={{ left: arrow1x }}
+				>
+					<ArrowRight className="size-4" />
+				</div>
+			</div>
+
+			{/* Flow canvas: SVG gradient ribbons behind crisp HTML node cards */}
+			<div
+				className="relative select-none"
+				style={{ height: layout.canvasHeight }}
+			>
+				<svg
+					width={containerWidth}
+					height={layout.canvasHeight}
+					className="pointer-events-none absolute inset-0 overflow-visible"
+				>
+					<defs>
+						{layout.renderedLinks.map((item) => (
+							<linearGradient
+								key={item.gradId}
+								id={item.gradId}
+								x1="0%"
+								y1="0%"
+								x2="100%"
+								y2="0%"
+							>
+								<stop offset="0%" stopColor={item.srcPalette.accent} />
+								<stop offset="100%" stopColor={item.tgtPalette.accent} />
+							</linearGradient>
+						))}
+					</defs>
+					{layout.renderedLinks.map((item) => {
+						const highlighted = isLinkHighlighted(item);
+						const dimmed = hovered !== null && !highlighted;
+						return (
+							<g
+								key={item.key}
+								className="pointer-events-auto cursor-pointer transition-opacity duration-200"
+								style={{ opacity: dimmed ? 0.16 : 1 }}
+								onMouseEnter={(e) => {
+									setHovered({ kind: "link", linkKey: item.key });
+									const rect = containerRef.current?.getBoundingClientRect();
+									if (rect) {
+										setLinkTooltip({
+											sourceLabel: formatLabel(item.src.node),
+											targetLabel: formatLabel(item.tgt.node),
+											sourceColor: item.srcPalette.accent,
+											targetColor: item.tgtPalette.accent,
+											count: item.link.count,
+											shareOfSource: formatPercent(
+												item.link.count,
+												item.src.node.count,
+											),
+											x: e.clientX - rect.left,
+											y: e.clientY - rect.top,
+										});
+									}
+								}}
+								onMouseMove={(e) => {
+									const rect = containerRef.current?.getBoundingClientRect();
+									if (rect) {
+										setLinkTooltip((prev) =>
+											prev
+												? {
+														...prev,
+														x: e.clientX - rect.left,
+														y: e.clientY - rect.top,
+													}
+												: null,
+										);
+									}
+								}}
+								onMouseLeave={() => {
+									setHovered(null);
+									setLinkTooltip(null);
+								}}
+							>
+								<path
+									d={item.fillPath}
+									fill={`url(#${item.gradId})`}
+									fillOpacity={highlighted ? 0.36 : 0.22}
+									className="transition-[fill-opacity] duration-200"
+								/>
+								<path
+									d={item.topEdgePath}
+									fill="none"
+									stroke={`url(#${item.gradId})`}
+									strokeWidth={highlighted ? 1.5 : 1}
+									strokeOpacity={highlighted ? 0.7 : 0.35}
+								/>
+								<path
+									d={item.bottomEdgePath}
+									fill="none"
+									stroke={`url(#${item.gradId})`}
+									strokeWidth={highlighted ? 1.5 : 1}
+									strokeOpacity={highlighted ? 0.7 : 0.35}
+								/>
+							</g>
+						);
+					})}
+				</svg>
+
+				{/* Subtle midpoint flow count badges */}
+				{layout.renderedLinks.map((item) => {
+					const highlighted = isLinkHighlighted(item);
+					const dimmed = hovered !== null && !highlighted;
+					return (
+						<div
+							key={`pill-${item.key}`}
+							className={`pointer-events-none absolute -translate-x-1/2 -translate-y-1/2 rounded-full border px-2 py-0.5 text-[11px] font-semibold tabular-nums shadow-sm backdrop-blur-sm transition-all duration-200 ${
+								highlighted
+									? "scale-105 border-foreground/20 bg-popover text-foreground"
+									: "border-border/70 bg-background/90 text-foreground/80"
+							}`}
+							style={{
+								left: item.midX,
+								top: item.midY,
+								opacity: dimmed ? 0.2 : 1,
+							}}
+						>
+							{formatCount(item.link.count)}
+						</div>
+					);
+				})}
+
+				{/* Crisp HTML/Tailwind node cards */}
+				{layout.allPositioned.map(({ node, x, y, h, stageTotal }) => {
+					const palette = getNodePalette(node.id);
+					const isActive = (node.count || 0) > 0;
+					const connected = isNodeConnectedToHover(node.id);
+					const isSelfHovered =
+						hovered?.kind === "node" && hovered.nodeId === node.id;
+					const share = formatPercent(node.count || 0, stageTotal);
+
+					return (
+						<div
+							key={node.id}
+							onMouseEnter={() =>
+								isActive ? setHovered({ kind: "node", nodeId: node.id }) : null
+							}
+							onMouseLeave={() => setHovered(null)}
+							style={{ left: x, top: y, width: layout.nodeW, height: h }}
+							className={`absolute flex items-center justify-between gap-2 overflow-hidden rounded-xl border px-3 transition-all duration-200 ${
+								isActive
+									? `${palette.cardClass} shadow-sm ${
+											isSelfHovered ? "ring-2 ring-foreground/10" : ""
+										}`
+									: "border-dashed border-border/60 bg-muted/20 text-muted-foreground/70"
+							}`}
+						>
+							{/* Left vertical semantic accent bar for active nodes */}
+							{isActive ? (
+								<span
+									className="absolute inset-y-2 left-0 w-[3.5px] rounded-r-full"
+									style={{ backgroundColor: palette.accent }}
+								/>
+							) : null}
+
+							<div
+								className="flex min-w-0 flex-col justify-center pl-1 transition-opacity duration-200"
+								style={{
+									opacity: !isActive ? 0.72 : connected ? 1 : 0.4,
+								}}
+							>
+								<div className="flex items-center gap-1.5">
+									{!isActive ? (
+										<span className="size-1.5 shrink-0 rounded-full bg-muted-foreground/40" />
+									) : null}
+									<span
+										className={`truncate text-xs ${
+											isActive
+												? "font-semibold text-foreground"
+												: "font-medium text-muted-foreground"
+										}`}
+									>
+										{formatLabel(node)}
+									</span>
+								</div>
+								{isActive && h >= 54 ? (
+									<span className="mt-0.5 text-[11px] text-muted-foreground tabular-nums">
+										{share}
+									</span>
+								) : null}
+							</div>
+
+							<span
+								className={`shrink-0 rounded-md px-2 py-0.5 text-xs font-semibold tabular-nums transition-opacity duration-200 ${
+									isActive ? palette.badgeClass : "text-muted-foreground/60"
+								}`}
+								style={{
+									opacity: !isActive ? 0.7 : connected ? 1 : 0.4,
+								}}
+							>
+								{formatCount(node.count)}
+							</span>
+						</div>
+					);
+				})}
+
+				{/* Floating link transition tooltip */}
+				{linkTooltip ? (
+					<div
+						className="pointer-events-none absolute z-50 rounded-lg border bg-popover/95 px-3 py-2 text-xs shadow-lg backdrop-blur-sm"
+						style={{
+							left: Math.min(
+								Math.max(12, linkTooltip.x + 14),
+								Math.max(12, containerWidth - 220),
+							),
+							top: Math.max(4, linkTooltip.y - 54),
+						}}
+					>
+						<div className="flex items-center gap-1.5 font-medium text-foreground">
+							<span
+								className="size-2 rounded-full"
+								style={{ backgroundColor: linkTooltip.sourceColor }}
+							/>
+							<span>{linkTooltip.sourceLabel}</span>
+							<ArrowRight className="size-3 text-muted-foreground" />
+							<span
+								className="size-2 rounded-full"
+								style={{ backgroundColor: linkTooltip.targetColor }}
+							/>
+							<span>{linkTooltip.targetLabel}</span>
+						</div>
+						<div className="mt-1 flex items-center gap-2 text-muted-foreground tabular-nums">
+							<span className="font-semibold text-foreground">
+								{formatCount(linkTooltip.count)}
+							</span>
+							<span>·</span>
+							<span>{linkTooltip.shareOfSource}</span>
 						</div>
 					</div>
-				)}
+				) : null}
 			</div>
 		</div>
 	);
-};
-
-// fill / stroke colours per node id (CSS colour strings for SVG, not Tailwind classes)
-const FLOW_NODE_COLORS: Record<
-	string,
-	{ fill: string; stroke: string; linkFill: string }
-> = {
-	analysis_real_vulnerability: {
-		fill: "hsl(0 86% 97%)",
-		stroke: "hsl(0 72% 70%)",
-		linkFill: "hsl(0 72% 55%)",
-	},
-	analysis_likely_vulnerability: {
-		fill: "hsl(30 90% 96%)",
-		stroke: "hsl(25 80% 65%)",
-		linkFill: "hsl(25 80% 50%)",
-	},
-	analysis_plausible_but_unproven: {
-		fill: "hsl(48 95% 96%)",
-		stroke: "hsl(45 80% 60%)",
-		linkFill: "hsl(45 80% 45%)",
-	},
-	analysis_false_positive: {
-		fill: "hsl(220 13% 96%)",
-		stroke: "hsl(220 9% 70%)",
-		linkFill: "hsl(220 9% 55%)",
-	},
-	verify_true: {
-		fill: "hsl(150 60% 96%)",
-		stroke: "hsl(150 50% 60%)",
-		linkFill: "hsl(150 50% 45%)",
-	},
-	verify_likely: {
-		fill: "hsl(43 96% 96%)",
-		stroke: "hsl(43 80% 60%)",
-		linkFill: "hsl(43 80% 45%)",
-	},
-	verify_false: {
-		fill: "hsl(220 13% 96%)",
-		stroke: "hsl(220 9% 70%)",
-		linkFill: "hsl(220 9% 55%)",
-	},
-	triage_security_issue: {
-		fill: "hsl(0 86% 97%)",
-		stroke: "hsl(0 72% 70%)",
-		linkFill: "hsl(0 72% 55%)",
-	},
-	triage_non_security: {
-		fill: "hsl(220 13% 96%)",
-		stroke: "hsl(220 9% 70%)",
-		linkFill: "hsl(220 9% 55%)",
-	},
-	triage_hardening: {
-		fill: "hsl(210 90% 96%)",
-		stroke: "hsl(210 70% 65%)",
-		linkFill: "hsl(210 70% 50%)",
-	},
-	triage_needs_review: {
-		fill: "hsl(48 95% 96%)",
-		stroke: "hsl(45 80% 60%)",
-		linkFill: "hsl(45 80% 45%)",
-	},
-};
-const DEFAULT_NODE_COLORS = {
-	fill: "hsl(220 13% 96%)",
-	stroke: "hsl(220 9% 70%)",
-	linkFill: "hsl(220 9% 55%)",
-};
-
-const getResultFlowCardClassName = (id: string) => {
-	if (id.startsWith("analysis_real_vulnerability"))
-		return "border-red-200 bg-red-50 dark:border-red-500/60 dark:bg-red-950/30";
-	if (id.startsWith("analysis_likely_vulnerability"))
-		return "border-orange-200 bg-orange-50 dark:border-orange-500/60 dark:bg-orange-950/30";
-	if (id.startsWith("analysis_plausible"))
-		return "border-yellow-200 bg-yellow-50 dark:border-yellow-500/60 dark:bg-yellow-950/30";
-	if (id.startsWith("analysis_false_positive"))
-		return "border-slate-200 bg-slate-50 dark:border-slate-500/60 dark:bg-slate-950/30";
-	if (id.startsWith("verify_true") || id.startsWith("verify_likely"))
-		return "border-emerald-200 bg-emerald-50 dark:border-emerald-500/60 dark:bg-emerald-950/30";
-	if (id.startsWith("verify_false"))
-		return "border-slate-200 bg-slate-50 dark:border-slate-500/60 dark:bg-slate-950/30";
-	if (id.startsWith("triage_security_issue"))
-		return "border-red-200 bg-red-50 dark:border-red-500/60 dark:bg-red-950/30";
-	if (id.startsWith("triage_non_security"))
-		return "border-slate-200 bg-slate-50 dark:border-slate-500/60 dark:bg-slate-950/30";
-	if (id.startsWith("triage_hardening"))
-		return "border-blue-200 bg-blue-50 dark:border-blue-500/60 dark:bg-blue-950/30";
-	if (id.startsWith("triage_needs_review"))
-		return "border-yellow-200 bg-yellow-50 dark:border-yellow-500/60 dark:bg-yellow-950/30";
-	return "border-muted bg-muted/30";
 };
 
 const formatFlowNodeLabel = (
@@ -431,103 +770,152 @@ export const ResultFlowChart = ({
 
 	if (!summary || nodes.length === 0) {
 		return (
-			<div className="flex h-44 items-center justify-center rounded-lg border border-dashed text-sm text-muted-foreground">
+			<div className="flex h-40 items-center justify-center rounded-xl border border-dashed border-border/70 bg-muted/20 text-sm text-muted-foreground">
 				{scanT(t, "scan.results.flowEmpty", "No candidates to visualize.")}
 			</div>
 		);
 	}
 
+	const activeVerifyLinks = links.filter(
+		(link) => link.count > 0 && link.source.startsWith("analysis_"),
+	);
+	const activeTriageLinks = links.filter(
+		(link) => link.count > 0 && link.source.startsWith("verify_"),
+	);
+
 	return (
 		<>
-			<div className="grid gap-3 md:hidden">
-				<div className="text-xs font-medium uppercase text-muted-foreground">
-					{scanT(t, "scan.results.flowAnalysis", "Analysis")}
+			{/* Mobile stacked flow */}
+			<div className="grid gap-4 md:hidden">
+				<div className="grid gap-2">
+					<div className="flex items-center gap-1.5 text-xs font-semibold tracking-wide text-muted-foreground uppercase">
+						<span className="font-mono text-[10px]">01</span>
+						<span>{scanT(t, "scan.results.flowAnalysis", "Analysis")}</span>
+					</div>
+					<div className="grid grid-cols-2 gap-2">
+						{nodes
+							.filter((node) => node.stage === "analysis")
+							.map((node) => {
+								const palette = getNodePalette(node.id);
+								const isActive = (node.count || 0) > 0;
+								return (
+									<div
+										key={node.id}
+										className={`relative flex items-center justify-between overflow-hidden rounded-xl border px-3 py-2.5 ${
+											isActive
+												? palette.cardClass
+												: "border-dashed border-border/60 bg-muted/20 opacity-70"
+										}`}
+									>
+										{isActive ? (
+											<span
+												className="absolute inset-y-2 left-0 w-[3px] rounded-r-full"
+												style={{ backgroundColor: palette.accent }}
+											/>
+										) : null}
+										<span className="truncate pl-1 text-xs font-medium">
+											{formatFlowNodeLabel(t, node)}
+										</span>
+										<span
+											className={`rounded-md px-1.5 py-0.5 text-xs font-semibold tabular-nums ${
+												isActive ? palette.badgeClass : "text-muted-foreground"
+											}`}
+										>
+											{formatSummaryCount(node.count)}
+										</span>
+									</div>
+								);
+							})}
+					</div>
 				</div>
-				{nodes
-					.filter((node) => node.stage === "analysis")
-					.map((node) => (
-						<div
-							key={node.id}
-							className={`rounded-lg border p-3 ${getResultFlowCardClassName(
-								node.id,
-							)}`}
-						>
-							<div className="text-sm font-medium">
-								{formatFlowNodeLabel(t, node)}
-							</div>
-							<div className="mt-1 text-2xl font-semibold tabular-nums">
-								{formatSummaryCount(node.count)}
-							</div>
+
+				{activeVerifyLinks.length > 0 ? (
+					<div className="grid gap-2">
+						<div className="flex items-center gap-1.5 text-xs font-semibold tracking-wide text-muted-foreground uppercase">
+							<span className="font-mono text-[10px]">02</span>
+							<span>{scanT(t, "scan.results.flowVerify", "Verify")}</span>
 						</div>
-					))}
-				<div className="grid gap-2">
-					<div className="text-xs font-medium uppercase text-muted-foreground">
-						{scanT(t, "scan.results.flowVerify", "Verify")}
-					</div>
-					{links
-						.filter((link) => link.source.startsWith("analysis_"))
-						.map((link) => {
+						{activeVerifyLinks.map((link) => {
 							const target = nodeById.get(link.target);
 							const source = nodeById.get(link.source);
+							const palette = getNodePalette(link.target);
 							return (
 								<div
 									key={`${link.source}-${link.target}`}
-									className={`rounded-lg border p-3 ${getResultFlowCardClassName(
-										link.target,
-									)}`}
+									className={`relative flex items-center justify-between gap-3 overflow-hidden rounded-xl border px-3 py-2.5 ${palette.cardClass}`}
 								>
-									<div className="min-w-0 text-sm font-medium">
-										{target ? formatFlowNodeLabel(t, target) : link.target}
-									</div>
-									<div className="mt-1 text-xs text-muted-foreground">
-										{scanT(t, "scan.results.flow.from", "from")}{" "}
-										{getResultFlowNodeLabel(
-											t,
-											link.source,
-											source?.label ?? link.source,
-										)}
-									</div>
-								</div>
-							);
-						})}
-				</div>
-				<div className="grid gap-2">
-					<div className="text-xs font-medium uppercase text-muted-foreground">
-						{scanT(t, "scan.results.flowTriage", "Triage")}
-					</div>
-					{links
-						.filter((link) => link.source.startsWith("verify_"))
-						.map((link) => {
-							const source = nodeById.get(link.source);
-							const target = nodeById.get(link.target);
-							return (
-								<div
-									key={`${link.source}-${link.target}`}
-									className={`rounded-lg border p-3 ${getResultFlowCardClassName(
-										link.target,
-									)}`}
-								>
-									<div className="flex items-center justify-between gap-3">
-										<div className="min-w-0 text-sm font-medium">
+									<span
+										className="absolute inset-y-2 left-0 w-[3px] rounded-r-full"
+										style={{ backgroundColor: palette.accent }}
+									/>
+									<div className="min-w-0 pl-1">
+										<div className="truncate text-xs font-semibold">
 											{target ? formatFlowNodeLabel(t, target) : link.target}
 										</div>
-										<div className="shrink-0 text-lg font-semibold tabular-nums">
-											{formatSummaryCount(link.count)}
+										<div className="mt-0.5 text-[11px] text-muted-foreground">
+											{scanT(t, "scan.results.flow.from", "from")}{" "}
+											{getResultFlowNodeLabel(
+												t,
+												link.source,
+												source ? formatFlowNodeLabel(t, source) : link.source,
+											)}
 										</div>
 									</div>
-									<div className="mt-1 text-xs text-muted-foreground">
-										from {source ? formatFlowNodeLabel(t, source) : link.source}
-									</div>
+									<span
+										className={`shrink-0 rounded-md px-2 py-0.5 text-xs font-semibold tabular-nums ${palette.badgeClass}`}
+									>
+										{formatSummaryCount(link.count)}
+									</span>
 								</div>
 							);
 						})}
-				</div>
+					</div>
+				) : null}
+
+				{activeTriageLinks.length > 0 ? (
+					<div className="grid gap-2">
+						<div className="flex items-center gap-1.5 text-xs font-semibold tracking-wide text-muted-foreground uppercase">
+							<span className="font-mono text-[10px]">03</span>
+							<span>{scanT(t, "scan.results.flowTriage", "Triage")}</span>
+						</div>
+						{activeTriageLinks.map((link) => {
+							const source = nodeById.get(link.source);
+							const target = nodeById.get(link.target);
+							const palette = getNodePalette(link.target);
+							return (
+								<div
+									key={`${link.source}-${link.target}`}
+									className={`relative flex items-center justify-between gap-3 overflow-hidden rounded-xl border px-3 py-2.5 ${palette.cardClass}`}
+								>
+									<span
+										className="absolute inset-y-2 left-0 w-[3px] rounded-r-full"
+										style={{ backgroundColor: palette.accent }}
+									/>
+									<div className="min-w-0 pl-1">
+										<div className="truncate text-xs font-semibold">
+											{target ? formatFlowNodeLabel(t, target) : link.target}
+										</div>
+										<div className="mt-0.5 text-[11px] text-muted-foreground">
+											{scanT(t, "scan.results.flow.from", "from")}{" "}
+											{source ? formatFlowNodeLabel(t, source) : link.source}
+										</div>
+									</div>
+									<span
+										className={`shrink-0 rounded-md px-2 py-0.5 text-xs font-semibold tabular-nums ${palette.badgeClass}`}
+									>
+										{formatSummaryCount(link.count)}
+									</span>
+								</div>
+							);
+						})}
+					</div>
+				) : null}
 			</div>
+
+			{/* Desktop Sankey diagram */}
 			<SankeyFlowDiagram
 				nodes={nodes}
 				links={links}
-				nodeColors={FLOW_NODE_COLORS}
-				defaultNodeColors={DEFAULT_NODE_COLORS}
 				formatLabel={(node) => formatFlowNodeLabel(t, node)}
 				formatCount={formatSummaryCount}
 				labelAnalysis={scanT(t, "scan.results.flowAnalysis", "Analysis")}

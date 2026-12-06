@@ -318,13 +318,13 @@ export const ScanJobOverviewTab = ({
 								</CardDescription>
 							</CardHeader>
 							<CardContent className="grid gap-4">
-								<div className="rounded-lg border p-3">
-									<div className="mb-3 flex items-center justify-between gap-3">
+								<div className="rounded-xl border border-border/70 bg-gradient-to-b from-card to-muted/20 p-4 shadow-sm">
+									<div className="mb-4 flex items-center justify-between gap-3">
 										<div>
-											<div className="font-medium">
+											<div className="text-sm font-semibold tracking-tight">
 												{scanT(t, "scan.results.flowTitle", "Candidate Flow")}
 											</div>
-											<div className="text-sm text-muted-foreground">
+											<div className="mt-0.5 text-xs text-muted-foreground">
 												{scanT(
 													t,
 													"scan.results.flowDescription",
