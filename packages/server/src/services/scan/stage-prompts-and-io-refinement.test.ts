@@ -51,6 +51,16 @@ test("Stage Graph prompt rendering rejects missing and unresolved variables", ()
 	);
 });
 
+test("Stage Graph prompt rendering keeps template-like text from substituted values", () => {
+	assert.equal(
+		renderPromptTemplateString("title: {{title}}\nsummary: {{summary}}", {
+			title: "Jinja sandbox: {{ 1/0 }} and {{ 'A'*1000000000 }}",
+			summary: "{{processor_badge_css|safe}} is rendered with the safe filter",
+		}),
+		"title: Jinja sandbox: {{ 1/0 }} and {{ 'A'*1000000000 }}\nsummary: {{processor_badge_css|safe}} is rendered with the safe filter",
+	);
+});
+
 const evidence = {
 	id: "e1",
 	kind: "code" as const,
