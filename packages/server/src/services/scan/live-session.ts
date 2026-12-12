@@ -45,8 +45,12 @@ const resolveScanStageTaskRuntimeDir = (
 			: sanitizePathPart(taskName),
 	);
 
-const resolveScanContextRoot = async () => {
+export const resolveScanContextRoot = async () => {
+	// The app reads these files itself, so the app-side mount point comes first:
+	// VULSEEK_SCAN_CONTEXT_HOST_PATH is a Docker -v source and is not
+	// necessarily visible inside the app container.
 	const candidates = [
+		process.env.VULSEEK_SCAN_CONTEXT_APP_PATH?.trim() || "",
 		"/scan-context",
 		process.env.VULSEEK_SCAN_CONTEXT_HOST_PATH?.trim() || "",
 	].filter(Boolean);
