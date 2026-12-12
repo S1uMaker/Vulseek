@@ -18,6 +18,7 @@ import {
 	findTaskByIdRepo,
 	listRunningTaskRuntimeMetadataRepo,
 } from "./persistence/task.repo";
+import { buildTaskRuntimeDirName } from "./task-runtime-dir";
 import type { Task } from "./types";
 
 const sanitizePathPart = (value: string) =>
@@ -40,9 +41,7 @@ const resolveScanStageTaskRuntimeDir = (
 		"stages",
 		sanitizePathPart(stageName),
 		"tasks",
-		taskId
-			? `${sanitizePathPart(taskName)}-${sanitizePathPart(taskId).slice(0, 6)}`
-			: sanitizePathPart(taskName),
+		buildTaskRuntimeDirName(taskName, taskId),
 	);
 
 export const resolveScanContextRoot = async () => {

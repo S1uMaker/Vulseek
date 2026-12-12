@@ -17,6 +17,7 @@ import {
 	normalizeScanRuntimeSettings,
 } from "../runtime-settings";
 import { SCAN_STAGE_IDS } from "../stage-metadata";
+import { buildTaskRuntimeDirName } from "../task-runtime-dir";
 import type { AgentProfileLike, ScanJob } from "../types";
 
 const CONTAINER_SCAN_CONTEXT_ROOT = "/scan-context";
@@ -103,9 +104,7 @@ export const resolveTaskRootSegment = (
 	taskName: string,
 	taskId?: string,
 ) => {
-	const taskPathPart = taskId
-		? `${sanitizePathPart(taskName)}-${sanitizePathPart(taskId).slice(0, 6)}`
-		: sanitizePathPart(taskName);
+	const taskPathPart = buildTaskRuntimeDirName(taskName, taskId);
 	return path.join(
 		"scanning",
 		"full_scan",
