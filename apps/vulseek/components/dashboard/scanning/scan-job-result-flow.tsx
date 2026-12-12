@@ -272,6 +272,8 @@ const SankeyFlowDiagram = ({
 
 		// Compute a shared px-per-unit scale across both spans so the exact same
 		// candidate count keeps a uniform ribbon thickness from left to right.
+		// No minimum thickness: a ribbon must stay inside its node, otherwise it
+		// spills onto the next node and reads as connected to it.
 		const outTotals = new Map<string, number>();
 		const inTotals = new Map<string, number>();
 		for (const link of activeLinks) {
@@ -295,7 +297,6 @@ const SankeyFlowDiagram = ({
 				pxPerUnit = Math.min(pxPerUnit, (pos.h - 14) / total);
 			}
 		}
-		pxPerUnit = Math.max(4, pxPerUnit);
 
 		// Track stacked offsets centered vertically inside each node
 		const srcCursor = new Map<string, number>();
