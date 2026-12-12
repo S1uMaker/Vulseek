@@ -175,7 +175,32 @@ const loadPiSdk = async () => {
 	return await import(sdkPath);
 };
 
+// pi's CLI entry installs an undici EnvHttpProxyAgent (configureHttpDispatcher),
+// but importing the SDK programmatically does not, so model requests would
+// ignore the container's proxy environment and go out directly. Install the
+// same dispatcher here whenever a lowercase proxy variable is set (undici only
+// honours lowercase http_proxy/https_proxy).
+const installProxyDispatcher = async () => {
+	const proxy =
+		process.env.https_proxy?.trim() || process.env.http_proxy?.trim();
+	if (!proxy) return;
+	const undici = await import("undici").catch(() =>
+		import("/opt/vulseek-acp/node_modules/undici/index.js"),
+	);
+	if (!undici?.EnvHttpProxyAgent) return;
+	undici.setGlobalDispatcher(
+		new undici.EnvHttpProxyAgent({
+			allowH2: false,
+			proxyTunnel: true,
+			bodyTimeout: 300_000,
+			headersTimeout: 300_000,
+		}),
+	);
+	undici.install?.();
+};
+
 const run = async () => {
+	await installProxyDispatcher();
 	const piSdk = await loadPiSdk();
 	const {
 		createAgentSession,
