@@ -11,6 +11,7 @@ import {
 } from "@vulseek/server/db/schema";
 import { eq } from "drizzle-orm";
 import { resolveCheckoutToolsDefinition } from "../checkout-tools";
+import { resolveScanContextRoot } from "../live-session";
 import {
 	deleteScanJobByIdRepo,
 	findScanJobByIdRepo,
@@ -78,11 +79,15 @@ const removeJobHostArtifacts = async (
 		sanitizeContextPathPart(row.projectName),
 		"profiles",
 	);
+	// fs.rm runs in the app process, so unlike the Docker -v source in the
+	// fallback below it needs the scan context root as the app sees it, not the
+	// host path.
+	const appRoot = await resolveScanContextRoot();
 	let removed = 0;
 	for (const name of candidateNames) {
 		const relativeJobDir = path.join("jobs", scanJobId);
 		const jobDir = path.join(
-			hostRoot,
+			appRoot,
 			projectProfilePrefix,
 			sanitizeContextPathPart(name),
 			relativeJobDir,
