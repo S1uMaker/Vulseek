@@ -87,9 +87,11 @@ import {
 } from "./candidate-cluster-dedup";
 import {
 	computeRateLimitRetryBackoffMs,
+	describeTransientTaskError,
 	isDuplicateTargetFingerprint,
 	isTransientRateLimitError,
-	MAX_TRANSIENT_RATE_LIMIT_RETRIES,
+	isTransientTaskError,
+	MAX_TRANSIENT_TASK_RETRIES,
 	readModuleArtifactPath,
 	readModuleName,
 	readModulePriority,
@@ -3153,8 +3155,8 @@ const inspectActiveStageTask = async <TPipelineContext extends PipelineContext>(
 			const errorMessage = completion.errorMessage || "ACP task failed";
 			const nextAttempt = (task.attempt ?? 0) + 1;
 			if (
-				isTransientRateLimitError(errorMessage) &&
-				nextAttempt <= MAX_TRANSIENT_RATE_LIMIT_RETRIES
+				isTransientTaskError(errorMessage) &&
+				nextAttempt <= MAX_TRANSIENT_TASK_RETRIES
 			) {
 				if (task.containerName) {
 					await removeContainer(task.containerName).catch(() => {});
@@ -3182,7 +3184,7 @@ const inspectActiveStageTask = async <TPipelineContext extends PipelineContext>(
 						containerName: null,
 						containerIndex: null,
 						threadId: null,
-						errorMessage: `Rate limited (429); retrying ${nextAttempt}/${MAX_TRANSIENT_RATE_LIMIT_RETRIES} after ${Math.round(backoffMs / 1000)}s: ${errorMessage}`,
+						errorMessage: `${describeTransientTaskError(errorMessage)}; retrying ${nextAttempt}/${MAX_TRANSIENT_TASK_RETRIES} after ${Math.round(backoffMs / 1000)}s: ${errorMessage}`,
 					},
 				});
 				if (requeued) {
@@ -3190,14 +3192,17 @@ const inspectActiveStageTask = async <TPipelineContext extends PipelineContext>(
 						task.taskId,
 						Date.now() + backoffMs,
 					);
-					logPipelineEvent("stage.rate_limit_retry", {
+					logPipelineEvent("stage.transient_retry", {
 						scanJobId: runtime.ctx.scanJobId,
 						pipelineName: runtime.pipeline.name,
 						stageName: stageState.stageName,
 						taskId: task.taskId,
 						taskName: task.name,
+						reason: isTransientRateLimitError(errorMessage)
+							? "rate_limit"
+							: "connection",
 						attempt: nextAttempt,
-						maxAttempts: MAX_TRANSIENT_RATE_LIMIT_RETRIES,
+						maxAttempts: MAX_TRANSIENT_TASK_RETRIES,
 						backoffMs,
 						errorMessage,
 					});

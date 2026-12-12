@@ -91,6 +91,43 @@ export const computeRateLimitRetryBackoffMs = (attempt: number): number => {
 	return Math.min(60_000, 15_000 * 2 ** (clamped - 1));
 };
 
+export const MAX_TRANSIENT_CONNECTION_RETRIES = 3;
+export const MAX_TRANSIENT_TASK_RETRIES = Math.max(
+	MAX_TRANSIENT_RATE_LIMIT_RETRIES,
+	MAX_TRANSIENT_CONNECTION_RETRIES,
+);
+
+// Wording pi (undici/node) uses when a model request dies on the wire: the
+// proxy or the provider went away mid-request, which says nothing about the
+// task itself.
+const TRANSIENT_CONNECTION_ERROR_PATTERN =
+	/connection\.? error|other side closed|UND_ERR_(?:SOCKET|CONNECT|HEADERS_TIMEOUT|BODY_TIMEOUT)|ECONNRESET|ECONNREFUSED|ECONNABORTED|ETIMEDOUT|EPIPE|ENOTFOUND|EAI_AGAIN|EHOSTUNREACH|ENETUNREACH|fetch failed|socket hang up|before secure TLS connection|\bInternal error: (?:500|502|503|504|520|524|525)\b/i;
+
+// Quota, billing, auth and routing failures are final however they are worded.
+const NON_RETRYABLE_TASK_ERROR_PATTERN =
+	/insufficient_quota|out of budget|quota exceeded|billing|usage limit|not available in your region|invalid api key|unauthorized|\bInternal error: (?:401|402|403|404)\b/i;
+
+export const isTransientConnectionError = (
+	errorMessage: string | null | undefined,
+): boolean =>
+	typeof errorMessage === "string" &&
+	TRANSIENT_CONNECTION_ERROR_PATTERN.test(errorMessage);
+
+// Single gate for re-running a failed task: the failure must look transient
+// and must not be one pi itself treats as final.
+export const isTransientTaskError = (
+	errorMessage: string | null | undefined,
+): boolean =>
+	typeof errorMessage === "string" &&
+	(isTransientRateLimitError(errorMessage) ||
+		isTransientConnectionError(errorMessage)) &&
+	!NON_RETRYABLE_TASK_ERROR_PATTERN.test(errorMessage);
+
+export const describeTransientTaskError = (errorMessage: string): string =>
+	isTransientRateLimitError(errorMessage)
+		? "Rate limited (429)"
+		: "Transient model connection error";
+
 export const FALSE_POSITIVE_SHORT_CIRCUIT_MIN_CONFIDENCE = 0.65;
 
 const readNormalizedResult = (value: unknown): string | null => {

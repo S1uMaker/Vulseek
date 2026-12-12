@@ -1,7 +1,11 @@
 import {
 	computeRateLimitRetryBackoffMs,
+	describeTransientTaskError,
 	isDuplicateTargetFingerprint,
+	isTransientConnectionError,
 	isTransientRateLimitError,
+	isTransientTaskError,
+	MAX_TRANSIENT_TASK_RETRIES,
 	readModuleArtifactPath,
 	readModuleName,
 	readModulePriority,
@@ -99,6 +103,55 @@ describe("module-fanout-filter", () => {
 		expect(computeRateLimitRetryBackoffMs(2)).toBe(30_000);
 		expect(computeRateLimitRetryBackoffMs(3)).toBe(60_000);
 		expect(computeRateLimitRetryBackoffMs(5)).toBe(60_000);
+	});
+
+	it("detects transient model connection errors without re-running tasks that cannot recover", () => {
+		const connectionErrors = [
+			"Internal error: Connection error.: other side closed (UND_ERR_SOCKET)",
+			"Internal error: Connection error.: Client network socket disconnected before secure TLS connection was established (ECONNRESET)",
+			"Internal error: Connection error.: connect ECONNREFUSED 192.168.48.1:33346",
+			"Internal error: Connection error.: Headers Timeout Error (UND_ERR_HEADERS_TIMEOUT)",
+			"Internal error: TypeError: fetch failed",
+			"Internal error: 503: Service temporarily unavailable",
+		];
+		for (const message of connectionErrors) {
+			expect(isTransientConnectionError(message)).toBe(true);
+			expect(isTransientTaskError(message)).toBe(true);
+		}
+
+		const finalErrors = [
+			'Internal error: 403: {"message":"This model is not available in your region."}',
+			'Internal error: 429: {"type":"insufficient_quota","message":"You exceeded your current quota"}',
+			"Internal error: 400: Reasoning is mandatory for this endpoint and cannot be disabled.",
+			"ACP prompt timed out after 1800s without agent response",
+			"Unresolved prompt template variable: {{ 1/0 }}",
+			"Invalid JSON output",
+			"ACP driver exited with code 1",
+		];
+		for (const message of finalErrors) {
+			expect(isTransientTaskError(message)).toBe(false);
+		}
+
+		// A 429 stays re-runnable unless it reports an exhausted quota, and the
+		// rate-limit classifier itself keeps its original meaning.
+		expect(isTransientTaskError("Internal error: 429: rate limited")).toBe(true);
+		expect(
+			isTransientTaskError(
+				"Internal error: 429: rate limit exceeded, out of budget",
+			),
+		).toBe(false);
+		expect(isTransientRateLimitError("Internal error: 429: out of budget")).toBe(
+			true,
+		);
+		expect(isTransientConnectionError(null)).toBe(false);
+		expect(isTransientTaskError(undefined)).toBe(false);
+		expect(MAX_TRANSIENT_TASK_RETRIES).toBe(3);
+		expect(describeTransientTaskError("Internal error: 429: slow down")).toBe(
+			"Rate limited (429)",
+		);
+		expect(describeTransientTaskError("other side closed")).toBe(
+			"Transient model connection error",
+		);
 	});
 
 	it("short-circuits confident false_positive analyses while preserving uncertain and positive findings", () => {

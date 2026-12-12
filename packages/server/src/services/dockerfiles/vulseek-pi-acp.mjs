@@ -37,6 +37,62 @@ const normalizeThinkingLevel = (value) => {
 	return "high";
 };
 
+// pi's defaults give up on a failed model request after 3 retries spaced
+// 2/4/8s apart, which only rides out ~14s of network trouble. A task that
+// loses a single request to a longer outage then fails and loses all of its
+// work, so wait longer before giving up: 6 retries at 5/10/20/40/60/60s
+// (about 3 minutes).
+const DEFAULT_RETRY_MAX_ATTEMPTS = 6;
+const DEFAULT_RETRY_BASE_DELAY_MS = 5_000;
+
+const clampIntegerSetting = (value, fallback, min, max) => {
+	const trimmed = asString(value).trim();
+	if (!/^\d+$/.test(trimmed)) return fallback;
+	return Math.min(max, Math.max(min, Number(trimmed)));
+};
+
+const resolveRetrySettings = () => ({
+	enabled: true,
+	maxRetries: clampIntegerSetting(
+		process.env.VULSEEK_PI_RETRY_MAX_ATTEMPTS,
+		DEFAULT_RETRY_MAX_ATTEMPTS,
+		0,
+		10,
+	),
+	baseDelayMs: clampIntegerSetting(
+		process.env.VULSEEK_PI_RETRY_BASE_DELAY_MS,
+		DEFAULT_RETRY_BASE_DELAY_MS,
+		1_000,
+		30_000,
+	),
+});
+
+// pi retries failed model requests itself but reports it through session
+// events the driver does not render. Surface them as thought chunks so the
+// task log shows the retry and the silent backoff does not look stuck.
+const formatRetryNotice = (event) => {
+	if (event.type === "auto_retry_start") {
+		const delaySeconds = Math.max(
+			1,
+			Math.round(Number(event.delayMs || 0) / 1000),
+		);
+		const reason = asString(event.errorMessage)
+			.replace(/\s+/g, " ")
+			.trim()
+			.slice(0, 200);
+		return (
+			`[vulseek] Model request failed${reason ? ` (${reason})` : ""}. ` +
+			`Retrying ${event.attempt}/${event.maxAttempts} in ${delaySeconds}s.\n`
+		);
+	}
+	if (event.success) {
+		return `[vulseek] Model request succeeded after ${event.attempt} ${
+			event.attempt === 1 ? "retry" : "retries"
+		}.\n`;
+	}
+	return "";
+};
+
 const extractPromptText = (promptParts) =>
 	(Array.isArray(promptParts) ? promptParts : [])
 		.filter(
@@ -228,7 +284,7 @@ const run = async () => {
 		const agentDir = process.env.PI_CODING_AGENT_DIR?.trim() || getAgentDir();
 		const settingsManager = SettingsManager.inMemory({
 			compaction: { enabled: true },
-			retry: { enabled: true },
+			retry: resolveRetrySettings(),
 			quietStartup: true,
 			checkForUpdates: false,
 		});
@@ -288,6 +344,19 @@ const run = async () => {
 		};
 
 		state.unsubscribe = session.subscribe((event) => {
+			if (
+				event.type === "auto_retry_start" ||
+				event.type === "auto_retry_end"
+			) {
+				const notice = formatRetryNotice(event);
+				if (notice) {
+					sendSessionUpdate(sessionId, {
+						sessionUpdate: "agent_thought_chunk",
+						content: { type: "text", text: notice },
+					});
+				}
+				return;
+			}
 			if (event.type === "message_update") {
 				const deltaEvent = event.assistantMessageEvent;
 				if (!deltaEvent) return;
