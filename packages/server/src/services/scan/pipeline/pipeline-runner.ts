@@ -4165,12 +4165,57 @@ const runJobLoop = async <TPipelineContext extends PipelineContext>(
 		const groupBackfillElapsedMs = Date.now() - groupBackfillStartedAt;
 		progressed = groupBackfill.count > 0 || progressed;
 
+		const launchedByStage = new Map<string, number>(groupBackfill.byStage);
+
+		// Tasks that already exist get the free slots first. A re-queued task
+		// (rate limited, connection error) would otherwise lose every slot to
+		// new inbox messages and wait behind the whole queue.
+		const pendingLaunchStartedAt = Date.now();
+		let pendingLaunchCount = 0;
+		const pendingLaunchTimings: Array<{
+			stageName: string;
+			elapsedMs: number;
+			launchedCount: number;
+		}> = [];
+		for (const stageName of getLaunchablePendingStageNames(snapshot)) {
+			if (runtime.stopRequested) {
+				return;
+			}
+			const stageState = runtime.stageStates.get(stageName);
+			const policy = snapshot.stagePolicies.get(stageName);
+			if (!stageState || !policy) continue;
+			const stagePendingStartedAt = Date.now();
+			const launchedCount = await launchPendingStageTasks(
+				runtime,
+				stageState,
+				snapshot.pendingTaskMetadata,
+				{
+					concurrencyLimit: policy.concurrency,
+					activeCount:
+						(snapshot.activeCountByStage.get(stageName) ?? 0) +
+						(launchedByStage.get(stageName) ?? 0),
+					enabled: !policy.disabled,
+				},
+			);
+			pendingLaunchTimings.push({
+				stageName,
+				elapsedMs: Date.now() - stagePendingStartedAt,
+				launchedCount,
+			});
+			pendingLaunchCount += launchedCount;
+			launchedByStage.set(
+				stageName,
+				(launchedByStage.get(stageName) ?? 0) + launchedCount,
+			);
+			progressed = launchedCount > 0 || progressed;
+		}
+		const pendingLaunchElapsedMs = Date.now() - pendingLaunchStartedAt;
+
 		const stageBackfillTimings: Array<{
 			stageName: string;
 			elapsedMs: number;
 			launchedCount: number;
 		}> = [];
-		const launchedByStage = new Map<string, number>(groupBackfill.byStage);
 		let stageBackfillLaunchedCount = 0;
 		for (const stageName of getPollableStageNames(snapshot)) {
 			if (runtime.stopRequested) {
@@ -4205,43 +4250,6 @@ const runJobLoop = async <TPipelineContext extends PipelineContext>(
 			);
 			progressed = launchedCount > 0 || progressed;
 		}
-
-		const pendingLaunchStartedAt = Date.now();
-		let pendingLaunchCount = 0;
-		const pendingLaunchTimings: Array<{
-			stageName: string;
-			elapsedMs: number;
-			launchedCount: number;
-		}> = [];
-		for (const stageName of getLaunchablePendingStageNames(snapshot)) {
-			if (runtime.stopRequested) {
-				return;
-			}
-			const stageState = runtime.stageStates.get(stageName);
-			const policy = snapshot.stagePolicies.get(stageName);
-			if (!stageState || !policy) continue;
-			const stagePendingStartedAt = Date.now();
-			const launchedCount = await launchPendingStageTasks(
-				runtime,
-				stageState,
-				snapshot.pendingTaskMetadata,
-				{
-					concurrencyLimit: policy.concurrency,
-					activeCount:
-						(snapshot.activeCountByStage.get(stageName) ?? 0) +
-						(launchedByStage.get(stageName) ?? 0),
-					enabled: !policy.disabled,
-				},
-			);
-			pendingLaunchTimings.push({
-				stageName,
-				elapsedMs: Date.now() - stagePendingStartedAt,
-				launchedCount,
-			});
-			pendingLaunchCount += launchedCount;
-			progressed = launchedCount > 0 || progressed;
-		}
-		const pendingLaunchElapsedMs = Date.now() - pendingLaunchStartedAt;
 		const totalLaunchedCount =
 			groupBackfill.count + stageBackfillLaunchedCount + pendingLaunchCount;
 		const settlementStatus = await trySettleScanJob(runtime.ctx.scanJobId);
