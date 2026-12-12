@@ -1,5 +1,10 @@
 import { ArrowRight } from "lucide-react";
 import { useEffect, useId, useMemo, useRef, useState } from "react";
+import {
+	computeSankeyLayout,
+	type FlowLink,
+	type FlowNode,
+} from "@/components/dashboard/scanning/result-flow-layout";
 import type { RouterOutputs } from "@/utils/api";
 import {
 	formatAnalysisResultLabel,
@@ -9,7 +14,7 @@ import {
 	scanT,
 } from "./scan-i18n";
 
-// ─── Result flow visualization (Analysis → Verify → Triage) ─────────────────
+// ─── Result flow visualization (Analysis → Fact Check → Triage) ──────────────
 
 const formatSummaryCount = (value?: number | null) =>
 	new Intl.NumberFormat().format(value ?? 0);
@@ -20,8 +25,6 @@ const formatPercent = (part: number, total: number) => {
 	return `${pct}%`;
 };
 
-type FlowNode = { id: string; stage: string; label: string; count: number };
-type FlowLink = { source: string; target: string; count: number };
 type ScanResultSummary = RouterOutputs["scan"]["resultSummary"];
 
 type NodePalette = {
@@ -219,6 +222,7 @@ const SankeyFlowDiagram = ({
 }) => {
 	const gradientPrefix = useId().replace(/:/g, "");
 	const containerRef = useRef<HTMLDivElement>(null);
+	const canvasRef = useRef<HTMLDivElement>(null);
 	const [containerWidth, setContainerWidth] = useState(760);
 	const [hovered, setHovered] = useState<HoverTarget | null>(null);
 	const [linkTooltip, setLinkTooltip] = useState<LinkTooltipState | null>(null);
@@ -238,151 +242,28 @@ const SankeyFlowDiagram = ({
 	}, []);
 
 	const layout = useMemo(() => {
-		const nodeW = Math.max(
-			156,
-			Math.min(206, Math.floor(containerWidth * 0.24)),
-		);
-		const col0x = 0;
-		const col1x = Math.round((containerWidth - nodeW) / 2);
-		const col2x = Math.max(col1x + nodeW + 32, containerWidth - nodeW);
-
-		const analysisNodes = nodes.filter((n) => n.stage === "analysis");
-		const verifyNodes = nodes.filter((n) => n.stage === "verify");
-		const triageNodes = nodes.filter((n) => n.stage === "triage");
-
-		const maxNodeCount = Math.max(1, ...nodes.map((n) => n.count || 0));
-
-		const col0 = layoutColumnBalanced(analysisNodes, col0x, maxNodeCount);
-		const col1 = layoutColumnBalanced(verifyNodes, col1x, maxNodeCount);
-		const col2 = layoutColumnBalanced(triageNodes, col2x, maxNodeCount);
-
-		const canvasHeight = Math.max(
-			col0.totalHeight,
-			col1.totalHeight,
-			col2.totalHeight,
-			160,
-		);
-
-		const allPositioned = [...col0.items, ...col1.items, ...col2.items];
-		const byId = new Map(allPositioned.map((item) => [item.node.id, item]));
-
-		const activeLinks = links.filter(
-			(l) => l.count > 0 && byId.has(l.source) && byId.has(l.target),
-		);
-
-		// Compute a shared px-per-unit scale across both spans so the exact same
-		// candidate count keeps a uniform ribbon thickness from left to right.
-		// No minimum thickness: a ribbon must stay inside its node, otherwise it
-		// spills onto the next node and reads as connected to it.
-		const outTotals = new Map<string, number>();
-		const inTotals = new Map<string, number>();
-		for (const link of activeLinks) {
-			outTotals.set(
-				link.source,
-				(outTotals.get(link.source) ?? 0) + link.count,
-			);
-			inTotals.set(link.target, (inTotals.get(link.target) ?? 0) + link.count);
-		}
-
-		let pxPerUnit = 22;
-		for (const [id, total] of outTotals) {
-			const pos = byId.get(id);
-			if (pos && total > 0) {
-				pxPerUnit = Math.min(pxPerUnit, (pos.h - 14) / total);
-			}
-		}
-		for (const [id, total] of inTotals) {
-			const pos = byId.get(id);
-			if (pos && total > 0) {
-				pxPerUnit = Math.min(pxPerUnit, (pos.h - 14) / total);
-			}
-		}
-
-		// Track stacked offsets centered vertically inside each node
-		const srcCursor = new Map<string, number>();
-		const tgtCursor = new Map<string, number>();
-		for (const [id, total] of outTotals) {
-			const pos = byId.get(id);
-			if (pos) {
-				const stackH = Math.min(pos.h - 10, total * pxPerUnit);
-				srcCursor.set(id, pos.y + (pos.h - stackH) / 2);
-			}
-		}
-		for (const [id, total] of inTotals) {
-			const pos = byId.get(id);
-			if (pos) {
-				const stackH = Math.min(pos.h - 10, total * pxPerUnit);
-				tgtCursor.set(id, pos.y + (pos.h - stackH) / 2);
-			}
-		}
-
-		// Sort links by target y to minimize crossings
-		const sortedLinks = [...activeLinks].sort((a, b) => {
-			const sa = byId.get(a.source)?.y ?? 0;
-			const sb = byId.get(b.source)?.y ?? 0;
-			if (sa !== sb) return sa - sb;
-			const ta = byId.get(a.target)?.y ?? 0;
-			const tb = byId.get(b.target)?.y ?? 0;
-			return ta - tb;
+		const computed = computeSankeyLayout({
+			nodes,
+			links,
+			containerWidth,
 		});
-
-		const renderedLinks = sortedLinks.map((link, idx) => {
-			const src = byId.get(link.source)!;
-			const tgt = byId.get(link.target)!;
-			const ribbonH = Math.max(6, link.count * pxPerUnit);
-
-			const y0t = srcCursor.get(link.source) ?? src.y + src.h / 2 - ribbonH / 2;
-			const y1t = tgtCursor.get(link.target) ?? tgt.y + tgt.h / 2 - ribbonH / 2;
-			srcCursor.set(link.source, y0t + ribbonH);
-			tgtCursor.set(link.target, y1t + ribbonH);
-
-			const y0b = y0t + ribbonH;
-			const y1b = y1t + ribbonH;
-			const x0 = src.x + nodeW;
-			const x1 = tgt.x;
-			const dx = (x1 - x0) * 0.48;
-
-			const fillPath = [
-				`M ${x0} ${y0t}`,
-				`C ${x0 + dx} ${y0t}, ${x1 - dx} ${y1t}, ${x1} ${y1t}`,
-				`L ${x1} ${y1b}`,
-				`C ${x1 - dx} ${y1b}, ${x0 + dx} ${y0b}, ${x0} ${y0b}`,
-				"Z",
-			].join(" ");
-
-			const topEdgePath = `M ${x0} ${y0t} C ${x0 + dx} ${y0t}, ${x1 - dx} ${y1t}, ${x1} ${y1t}`;
-			const bottomEdgePath = `M ${x0} ${y0b} C ${x0 + dx} ${y0b}, ${x1 - dx} ${y1b}, ${x1} ${y1b}`;
-
-			const midX = (x0 + x1) / 2;
-			const midY = ((y0t + y0b) / 2 + (y1t + y1b) / 2) / 2;
-
-			return {
-				key: `${link.source}__${link.target}`,
-				gradId: `${gradientPrefix}-link-${idx}`,
-				link,
-				src,
-				tgt,
-				srcPalette: getNodePalette(link.source),
-				tgtPalette: getNodePalette(link.target),
-				fillPath,
-				topEdgePath,
-				bottomEdgePath,
-				ribbonH,
-				midX,
-				midY,
-			};
-		});
+		const renderedLinks = computed.positionedLinks.map((item, idx) => ({
+			...item,
+			gradId: `${gradientPrefix}-link-${idx}`,
+			srcPalette: getNodePalette(item.link.source),
+			tgtPalette: getNodePalette(item.link.target),
+		}));
 
 		return {
-			nodeW,
-			col0x,
-			col1x,
-			col2x,
-			col0,
-			col1,
-			col2,
-			allPositioned,
-			canvasHeight,
+			nodeW: computed.nodeW,
+			col0x: computed.col0x,
+			col1x: computed.col1x,
+			col2x: computed.col2x,
+			col0: computed.col0,
+			col1: computed.col1,
+			col2: computed.col2,
+			allPositioned: computed.allPositioned,
+			canvasHeight: computed.canvasHeight,
 			renderedLinks,
 		};
 	}, [containerWidth, gradientPrefix, links, nodes]);
@@ -479,6 +360,7 @@ const SankeyFlowDiagram = ({
 
 			{/* Flow canvas: SVG gradient ribbons behind crisp HTML node cards */}
 			<div
+				ref={canvasRef}
 				className="relative select-none"
 				style={{ height: layout.canvasHeight }}
 			>
@@ -509,10 +391,10 @@ const SankeyFlowDiagram = ({
 							<g
 								key={item.key}
 								className="pointer-events-auto cursor-pointer transition-opacity duration-200"
-								style={{ opacity: dimmed ? 0.16 : 1 }}
+								style={{ opacity: dimmed ? 0.36 : 1 }}
 								onMouseEnter={(e) => {
 									setHovered({ kind: "link", linkKey: item.key });
-									const rect = containerRef.current?.getBoundingClientRect();
+									const rect = canvasRef.current?.getBoundingClientRect();
 									if (rect) {
 										setLinkTooltip({
 											sourceLabel: formatLabel(item.src.node),
@@ -530,7 +412,7 @@ const SankeyFlowDiagram = ({
 									}
 								}}
 								onMouseMove={(e) => {
-									const rect = containerRef.current?.getBoundingClientRect();
+									const rect = canvasRef.current?.getBoundingClientRect();
 									if (rect) {
 										setLinkTooltip((prev) =>
 											prev
@@ -551,7 +433,7 @@ const SankeyFlowDiagram = ({
 								<path
 									d={item.fillPath}
 									fill={`url(#${item.gradId})`}
-									fillOpacity={highlighted ? 0.36 : 0.22}
+									fillOpacity={highlighted ? 0.36 : 0.24}
 									className="transition-[fill-opacity] duration-200"
 								/>
 								<path
@@ -559,14 +441,20 @@ const SankeyFlowDiagram = ({
 									fill="none"
 									stroke={`url(#${item.gradId})`}
 									strokeWidth={highlighted ? 1.5 : 1}
-									strokeOpacity={highlighted ? 0.7 : 0.35}
+									strokeOpacity={highlighted ? 0.75 : 0.4}
 								/>
 								<path
 									d={item.bottomEdgePath}
 									fill="none"
 									stroke={`url(#${item.gradId})`}
 									strokeWidth={highlighted ? 1.5 : 1}
-									strokeOpacity={highlighted ? 0.7 : 0.35}
+									strokeOpacity={highlighted ? 0.75 : 0.4}
+								/>
+								<path
+									d={item.topEdgePath}
+									fill="none"
+									stroke="transparent"
+									strokeWidth={10}
 								/>
 							</g>
 						);
@@ -588,7 +476,7 @@ const SankeyFlowDiagram = ({
 							style={{
 								left: item.midX,
 								top: item.midY,
-								opacity: dimmed ? 0.2 : 1,
+								opacity: dimmed ? 0.42 : 1,
 							}}
 						>
 							{formatCount(item.link.count)}
@@ -679,7 +567,10 @@ const SankeyFlowDiagram = ({
 								Math.max(12, linkTooltip.x + 14),
 								Math.max(12, containerWidth - 220),
 							),
-							top: Math.max(4, linkTooltip.y - 54),
+							top: Math.min(
+								Math.max(4, linkTooltip.y - 54),
+								Math.max(4, layout.canvasHeight - 60),
+							),
 						}}
 					>
 						<div className="flex items-center gap-1.5 font-medium text-foreground">
@@ -740,11 +631,11 @@ const getResultFlowNodeLabel = (
 				"Analysis Likely",
 			);
 		case "verify_true":
-			return scanT(t, "scan.results.flow.node.verifyTrue", "Verify True");
+			return scanT(t, "scan.results.flow.node.verifyTrue", "Facts True");
 		case "verify_likely":
-			return scanT(t, "scan.results.flow.node.verifyLikely", "Verify Likely");
+			return scanT(t, "scan.results.flow.node.verifyLikely", "Facts Likely");
 		case "verify_false":
-			return scanT(t, "scan.results.flow.node.verifyFalse", "Verify False");
+			return scanT(t, "scan.results.flow.node.verifyFalse", "Facts False");
 		case "verify_missing":
 			return scanT(t, "scan.results.flow.node.verifyMissing", "Wait Verifying");
 		case "triage_security_issue":
@@ -834,7 +725,7 @@ export const ResultFlowChart = ({
 					<div className="grid gap-2">
 						<div className="flex items-center gap-1.5 text-xs font-semibold tracking-wide text-muted-foreground uppercase">
 							<span className="font-mono text-[10px]">02</span>
-							<span>{scanT(t, "scan.results.flowVerify", "Verify")}</span>
+							<span>{scanT(t, "scan.results.flowVerify", "Fact Check")}</span>
 						</div>
 						{activeVerifyLinks.map((link) => {
 							const target = nodeById.get(link.target);
@@ -920,7 +811,7 @@ export const ResultFlowChart = ({
 				formatLabel={(node) => formatFlowNodeLabel(t, node)}
 				formatCount={formatSummaryCount}
 				labelAnalysis={scanT(t, "scan.results.flowAnalysis", "Analysis")}
-				labelVerify={scanT(t, "scan.results.flowVerify", "Verify")}
+				labelVerify={scanT(t, "scan.results.flowVerify", "Fact Check")}
 				labelTriage={scanT(t, "scan.results.flowTriage", "Triage")}
 			/>
 		</>

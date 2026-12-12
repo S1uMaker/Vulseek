@@ -75,7 +75,9 @@ export const selectPrioritizedModuleEntries = <T>(
 	return { selected, skipped };
 };
 
-export const MAX_TRANSIENT_RATE_LIMIT_RETRIES = 3;
+export const MAX_TRANSIENT_RATE_LIMIT_RETRIES = 4;
+export const MAX_RATE_LIMIT_BACKOFF_MS = 240_000;
+export const MAX_RETRY_AFTER_BACKOFF_MS = 300_000;
 
 const RATE_LIMIT_ERROR_PATTERN =
 	/\b429\b|rate[_ -]?limit|too many requests|overloaded_error/i;
@@ -86,22 +88,69 @@ export const isTransientRateLimitError = (
 	typeof errorMessage === "string" &&
 	RATE_LIMIT_ERROR_PATTERN.test(errorMessage);
 
-export const computeRateLimitRetryBackoffMs = (attempt: number): number => {
-	const clamped = Math.max(1, Math.trunc(attempt));
-	return Math.min(60_000, 15_000 * 2 ** (clamped - 1));
+/**
+ * Extracts an upstream `Retry-After` / `"retry_after"` / `retry in Ns` hint
+ * from error messages returned by proxies or model providers, returning ms.
+ */
+export const parseRetryAfterDelayMs = (
+	errorMessage: string | null | undefined,
+	nowMs = Date.now(),
+): number | null => {
+	if (typeof errorMessage !== "string" || !errorMessage.trim()) return null;
+	const numericMatch = errorMessage.match(
+		/(?:retry[-_\s]?after(?:"?\s*[:=]\s*"?|\s+)|try again in\s+|retry in\s+)(\d+(?:\.\d+)?)\s*(ms|s|sec|seconds|m|min|minutes)?\b/i,
+	);
+	if (numericMatch) {
+		const raw = Number.parseFloat(numericMatch[1] ?? "");
+		if (!Number.isFinite(raw) || raw <= 0) return null;
+		const unit = (numericMatch[2] ?? "s").toLowerCase();
+		const ms =
+			unit === "ms" ? raw : unit.startsWith("m") ? raw * 60_000 : raw * 1_000;
+		return Math.min(MAX_RETRY_AFTER_BACKOFF_MS, Math.max(1_000, Math.ceil(ms)));
+	}
+	const dateMatch = errorMessage.match(
+		/retry[-_\s]?after\s*[:=]\s*([A-Za-z]{3},\s+\d{1,2}\s+[A-Za-z]{3}\s+\d{4}\s+[\d:]+\s+GMT)/i,
+	);
+	if (dateMatch?.[1]) {
+		const targetMs = Date.parse(dateMatch[1]);
+		if (Number.isFinite(targetMs) && targetMs > nowMs) {
+			return Math.min(
+				MAX_RETRY_AFTER_BACKOFF_MS,
+				Math.max(1_000, targetMs - nowMs),
+			);
+		}
+	}
+	return null;
 };
 
-export const MAX_TRANSIENT_CONNECTION_RETRIES = 3;
+export const computeRateLimitRetryBackoffMs = (
+	attempt: number,
+	errorMessage?: string | null,
+	nowMs = Date.now(),
+): number => {
+	const clamped = Math.max(1, Math.trunc(attempt));
+	const exponentialMs = Math.min(
+		MAX_RATE_LIMIT_BACKOFF_MS,
+		30_000 * 2 ** (clamped - 1),
+	);
+	const retryAfterMs = parseRetryAfterDelayMs(errorMessage, nowMs);
+	return retryAfterMs === null
+		? exponentialMs
+		: Math.max(exponentialMs, retryAfterMs);
+};
+
+export const MAX_TRANSIENT_CONNECTION_RETRIES = 4;
 export const MAX_TRANSIENT_TASK_RETRIES = Math.max(
 	MAX_TRANSIENT_RATE_LIMIT_RETRIES,
 	MAX_TRANSIENT_CONNECTION_RETRIES,
 );
 
-// Wording pi (undici/node) uses when a model request dies on the wire: the
-// proxy or the provider went away mid-request, which says nothing about the
-// task itself.
+// Wording pi (undici/node) uses when a model request dies on the wire or an
+// in-flight fetch stream is aborted mid-request by undici (DOMException
+// "The operation was aborted.", distinct from explicit session/cancel which
+// returns stopReason "cancelled" before reaching error reporting).
 const TRANSIENT_CONNECTION_ERROR_PATTERN =
-	/connection\.? error|other side closed|UND_ERR_(?:SOCKET|CONNECT|HEADERS_TIMEOUT|BODY_TIMEOUT)|ECONNRESET|ECONNREFUSED|ECONNABORTED|ETIMEDOUT|EPIPE|ENOTFOUND|EAI_AGAIN|EHOSTUNREACH|ENETUNREACH|fetch failed|socket hang up|before secure TLS connection|\bInternal error: (?:500|502|503|504|520|524|525)\b/i;
+	/connection\.? error|other side closed|(?:the|this) operation was aborted|UND_ERR_(?:SOCKET|CONNECT|HEADERS_TIMEOUT|BODY_TIMEOUT)|ECONNRESET|ECONNREFUSED|ECONNABORTED|ETIMEDOUT|EPIPE|ENOTFOUND|EAI_AGAIN|EHOSTUNREACH|ENETUNREACH|fetch failed|socket hang up|before secure TLS connection|\bInternal error: (?:500|502|503|504|520|524|525)\b/i;
 
 // Quota, billing, auth and routing failures are final however they are worded.
 const NON_RETRYABLE_TASK_ERROR_PATTERN =

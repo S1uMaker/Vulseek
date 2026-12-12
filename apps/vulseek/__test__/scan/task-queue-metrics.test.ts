@@ -7,6 +7,7 @@ describe("buildTaskQueueMetrics", () => {
 			buildTaskQueueMetrics(
 				{
 					queuedMessageCount: 10,
+					pendingTaskCount: 5,
 					processedMessageCount: 3,
 					runningCount: 4,
 					startingCount: 0,
@@ -16,6 +17,7 @@ describe("buildTaskQueueMetrics", () => {
 			),
 		).toEqual({
 			queuedMessages: 10,
+			pendingTasks: 5,
 			runningTasks: 4,
 			completedTasks: 2,
 			processedMessages: 3,

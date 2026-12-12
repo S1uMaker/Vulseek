@@ -4,6 +4,7 @@ import fsSync from "node:fs";
 import fs from "node:fs/promises";
 import path from "node:path";
 import { Readable, Transform, Writable } from "node:stream";
+import { fileURLToPath } from "node:url";
 import * as acp from "@agentclientprotocol/sdk";
 
 export const VULSEEK_ACP_DRIVER_VERSION =
@@ -154,9 +155,45 @@ const appendProtocolEvent = async (filePath, event) => {
 const resolveNormalizerPath = () =>
 	process.env.VULSEEK_AGENT_EVENTS_PATH || "/opt/vulseek-acp/agent-events.mjs";
 
-const activityForEvent = (event) => {
-	if (event.kind === "thinking")
+export const parseModelRetryActivity = (text) => {
+	const value = asString(text).trim();
+	if (!value) return null;
+	const retryingMatch = value.match(
+		/^\[vulseek\]\s*Model request failed(?:\s*\(([\s\S]*?)\))?\.\s*Retrying\s+(\d+\/\d+)(?:\s+in\s+(\d+s))?/i,
+	);
+	if (retryingMatch) {
+		const reason = asString(retryingMatch[1]).replace(/\s+/g, " ").trim();
+		const attempt = retryingMatch[2];
+		const delay = retryingMatch[3];
+		const detail = [delay ? `Waiting ${delay}` : "", reason]
+			.filter(Boolean)
+			.join(": ")
+			.slice(0, 240);
+		return {
+			kind: "retry",
+			label: `Retrying ${attempt}`,
+			...(detail ? { detail } : {}),
+		};
+	}
+	const recoveredMatch = value.match(
+		/^\[vulseek\]\s*Model request succeeded after\s+(\d+\s+retr(?:y|ies))/i,
+	);
+	if (recoveredMatch) {
+		return {
+			kind: "retry",
+			label: "Retry succeeded",
+			detail: `Recovered after ${recoveredMatch[1]}`,
+		};
+	}
+	return null;
+};
+
+export const activityForEvent = (event) => {
+	if (event.kind === "thinking") {
+		const retryActivity = parseModelRetryActivity(event.text);
+		if (retryActivity) return retryActivity;
 		return { kind: "reasoning", label: "Thinking" };
+	}
 	if (event.kind === "plan") return { kind: "planning", label: "Planning" };
 	if (event.kind === "text") return { kind: "writing", label: "Writing" };
 	if (event.kind === "goal") {
@@ -736,6 +773,10 @@ const run = async () => {
 				}
 				const activity = activityForEvent(event);
 				if (!activity) continue;
+				if (activity.kind === "retry") {
+					await snapshots.immediate("running", activity);
+					continue;
+				}
 				if (event.kind === "goal") {
 					lastGoalStatus = event.goal?.status || null;
 					if (event.goal?.status === "complete") {
@@ -1068,24 +1109,31 @@ const run = async () => {
 	return result;
 };
 
-run().catch(async (error) => {
-	try {
-		const input = lastInputForError || {};
-		await appendProtocolEvent(input.stdoutPath, {
-			type: "log",
-			level: "error",
-			source: "driver",
-			message:
-				error instanceof Error ? error.stack || error.message : String(error),
-		});
-		await appendProtocolEvent(input.stdoutPath, {
-			type: "exit",
-			code: 1,
-		});
-	} catch {}
-	fsSync.writeSync(
-		process.stderr.fd,
-		`${error instanceof Error ? error.stack || error.message : String(error)}\n`,
-	);
-	process.exit(1);
-});
+const isMainModule =
+	Boolean(process.argv[1]) &&
+	path.resolve(process.argv[1]) ===
+		path.resolve(fileURLToPath(import.meta.url));
+
+if (isMainModule) {
+	run().catch(async (error) => {
+		try {
+			const input = lastInputForError || {};
+			await appendProtocolEvent(input.stdoutPath, {
+				type: "log",
+				level: "error",
+				source: "driver",
+				message:
+					error instanceof Error ? error.stack || error.message : String(error),
+			});
+			await appendProtocolEvent(input.stdoutPath, {
+				type: "exit",
+				code: 1,
+			});
+		} catch {}
+		fsSync.writeSync(
+			process.stderr.fd,
+			`${error instanceof Error ? error.stack || error.message : String(error)}\n`,
+		);
+		process.exit(1);
+	});
+}

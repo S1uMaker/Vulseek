@@ -73,4 +73,78 @@ describe("candidate stage results", () => {
 			verificationRank: 4,
 		});
 	});
+
+	it("caps verify=true at likely when analysis was unconfirmed", () => {
+		expect(
+			buildCandidateResultPatch({
+				taskId: "task-2",
+				stageName: "verify-finding",
+				output: { id: "result-2", result: "true" },
+				resultAt: "2026-07-13T10:00:00.000Z",
+				context: { analysisResult: "likely_vulnerability" },
+			}),
+		).toMatchObject({
+			verificationOutput: { id: "result-2", result: "likely" },
+			verificationResult: "likely",
+			verificationRank: 3,
+		});
+
+		expect(
+			buildCandidateResultPatch({
+				taskId: "task-3",
+				stageName: "verify-finding",
+				output: { id: "result-3", result: "true" },
+				resultAt: "2026-07-13T10:00:00.000Z",
+				context: { analysisResult: "real_vulnerability" },
+			}),
+		).toMatchObject({
+			verificationOutput: { id: "result-3", result: "true" },
+			verificationResult: "true",
+			verificationRank: 4,
+		});
+	});
+
+	it("routes verify=likely findings with no disqualifier to needs_review during triage", () => {
+		expect(
+			buildCandidateResultPatch({
+				taskId: "task-4",
+				stageName: "triage-finding",
+				output: {
+					id: "triage-4",
+					result: "security_issue",
+					disqualifier: null,
+				},
+				resultAt: "2026-07-13T10:00:00.000Z",
+				context: { verificationResult: "likely" },
+			}),
+		).toMatchObject({
+			triageOutput: {
+				id: "triage-4",
+				result: "needs_review",
+				disqualifier: null,
+			},
+			triageResult: "needs_review",
+		});
+
+		expect(
+			buildCandidateResultPatch({
+				taskId: "task-5",
+				stageName: "triage-finding",
+				output: {
+					id: "triage-5",
+					result: "hardening",
+					disqualifier: "D-4",
+				},
+				resultAt: "2026-07-13T10:00:00.000Z",
+				context: { verificationResult: "likely" },
+			}),
+		).toMatchObject({
+			triageOutput: {
+				id: "triage-5",
+				result: "hardening",
+				disqualifier: "D-4",
+			},
+			triageResult: "hardening",
+		});
+	});
 });

@@ -28,7 +28,7 @@ const sanitizePathPart = (value: string) =>
 		.replace(/-+/g, "-")
 		.replace(/^-|-$/g, "") || "unknown";
 
-const resolveScanStageTaskRuntimeDir = (
+export const resolveScanStageTaskRuntimeDir = (
 	baseDir: string,
 	stageName: string,
 	taskName: string,
@@ -44,18 +44,23 @@ const resolveScanStageTaskRuntimeDir = (
 		buildTaskRuntimeDirName(taskName, taskId),
 	);
 
-export const resolveScanContextRoot = async () => {
+export const resolveScanContextRoot = async (deps?: {
+	env?: Record<string, string | undefined>;
+	statDir?: (targetPath: string) => Promise<{ isDirectory(): boolean }>;
+}) => {
 	// The app reads these files itself, so the app-side mount point comes first:
 	// VULSEEK_SCAN_CONTEXT_HOST_PATH is a Docker -v source and is not
 	// necessarily visible inside the app container.
+	const env = deps?.env ?? process.env;
+	const statDir = deps?.statDir ?? ((targetPath) => fs.stat(targetPath));
 	const candidates = [
-		process.env.VULSEEK_SCAN_CONTEXT_APP_PATH?.trim() || "",
+		env.VULSEEK_SCAN_CONTEXT_APP_PATH?.trim() || "",
 		"/scan-context",
-		process.env.VULSEEK_SCAN_CONTEXT_HOST_PATH?.trim() || "",
+		env.VULSEEK_SCAN_CONTEXT_HOST_PATH?.trim() || "",
 	].filter(Boolean);
 	for (const candidate of candidates) {
 		try {
-			const stat = await fs.stat(candidate);
+			const stat = await statDir(candidate);
 			if (stat.isDirectory()) {
 				return candidate;
 			}

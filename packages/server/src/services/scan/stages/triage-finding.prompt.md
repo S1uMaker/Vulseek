@@ -24,7 +24,8 @@ write_triage_report_to: {{reportPath}}
 
 Read the JSON files referenced above before triage.
 Use verify only as a factual sanity-check input. Do not reinterpret verify as a security verdict.
-Classify whether the sanity-checked facts amount to a security issue, non-security bug, hardening finding, or unresolved review item.
+Classify whether the sanity-checked facts amount to security_issue, non_security, hardening, or needs_review:
+- Use needs_review when verify_result is "likely" and no disqualifier applies, or when unresolved uncertainty prevents confirming security_issue without proving a disqualifier. Do not emit security_issue when verify_result is "likely".
 Evaluate disqualifiers before assigning the final security classification. Set disqualifier to null and disqualifierReason to null when no disqualifier applies. If a disqualifier applies, set disqualifierReason to the concrete evidence-based reason.
 - D-0: the vulnerability hypothesis is disproven by code, runtime evidence, or verification facts.
 - D-1: the affected path is only test, mock, example, fixture, sample, benchmark, or dead code.

@@ -37,8 +37,8 @@ export const getPollableStageNames = (snapshot: RuntimeLoopSnapshot) =>
 				return false;
 			}
 			if (
-				(snapshot.pendingMessageCountBySourceStage.get(policy.stageName) ?? 0) <=
-				0
+				(snapshot.pendingMessageCountBySourceStage.get(policy.stageName) ??
+					0) <= 0
 			) {
 				return false;
 			}
@@ -73,4 +73,104 @@ export const groupActiveTasksByStage = <T extends { stageName: string }>(
 		grouped.set(task.stageName, stageTasks);
 	}
 	return grouped;
+};
+
+export type StageDispatchTiming = {
+	stageName: string;
+	elapsedMs: number;
+	launchedCount: number;
+};
+
+export type StageDispatchArgs = {
+	stageName: string;
+	concurrencyLimit: number;
+	activeCount: number;
+	enabled: boolean;
+};
+
+/**
+ * Coordinates one loop dispatch pass: launches existing `pending` tasks (e.g.,
+ * transient retries waiting in the DB) before back-filling new inbox messages,
+ * carrying `launchedByStage` forward so re-queued tasks are never starved by a
+ * full inbox.
+ */
+export const dispatchStageLoopPhase = async (input: {
+	snapshot: RuntimeLoopSnapshot;
+	initialLaunchedByStage?: Map<string, number>;
+	isStopRequested?: () => boolean;
+	launchPendingStage: (args: StageDispatchArgs) => Promise<number>;
+	backfillStage: (args: StageDispatchArgs) => Promise<number>;
+}) => {
+	const launchedByStage = new Map<string, number>(input.initialLaunchedByStage);
+	const isStopRequested = input.isStopRequested ?? (() => false);
+
+	const pendingLaunchStartedAt = Date.now();
+	let pendingLaunchCount = 0;
+	const pendingLaunchTimings: StageDispatchTiming[] = [];
+	for (const stageName of getLaunchablePendingStageNames(input.snapshot)) {
+		if (isStopRequested()) {
+			return { stopped: true as const };
+		}
+		const policy = input.snapshot.stagePolicies.get(stageName);
+		if (!policy) continue;
+		const stageStartedAt = Date.now();
+		const launchedCount = await input.launchPendingStage({
+			stageName,
+			concurrencyLimit: policy.concurrency,
+			activeCount:
+				(input.snapshot.activeCountByStage.get(stageName) ?? 0) +
+				(launchedByStage.get(stageName) ?? 0),
+			enabled: !policy.disabled,
+		});
+		pendingLaunchTimings.push({
+			stageName,
+			elapsedMs: Date.now() - stageStartedAt,
+			launchedCount,
+		});
+		pendingLaunchCount += launchedCount;
+		launchedByStage.set(
+			stageName,
+			(launchedByStage.get(stageName) ?? 0) + launchedCount,
+		);
+	}
+	const pendingLaunchElapsedMs = Date.now() - pendingLaunchStartedAt;
+
+	const stageBackfillTimings: StageDispatchTiming[] = [];
+	let stageBackfillLaunchedCount = 0;
+	for (const stageName of getPollableStageNames(input.snapshot)) {
+		if (isStopRequested()) {
+			return { stopped: true as const };
+		}
+		const policy = input.snapshot.stagePolicies.get(stageName);
+		if (!policy) continue;
+		const stageStartedAt = Date.now();
+		const launchedCount = await input.backfillStage({
+			stageName,
+			concurrencyLimit: policy.concurrency,
+			activeCount:
+				(input.snapshot.activeCountByStage.get(stageName) ?? 0) +
+				(launchedByStage.get(stageName) ?? 0),
+			enabled: !policy.disabled,
+		});
+		stageBackfillTimings.push({
+			stageName,
+			elapsedMs: Date.now() - stageStartedAt,
+			launchedCount,
+		});
+		stageBackfillLaunchedCount += launchedCount;
+		launchedByStage.set(
+			stageName,
+			(launchedByStage.get(stageName) ?? 0) + launchedCount,
+		);
+	}
+
+	return {
+		stopped: false as const,
+		launchedByStage,
+		pendingLaunchCount,
+		pendingLaunchElapsedMs,
+		pendingLaunchTimings,
+		stageBackfillLaunchedCount,
+		stageBackfillTimings,
+	};
 };

@@ -169,9 +169,10 @@ export const ScanJobTasksTab = ({
 			title: scanT(
 				t,
 				"scan.tasks.queueMetrics",
-				"队列消息 {{queuedMessages}}，运行任务 {{runningTasks}} / {{limit}}，完成任务 {{completedTasks}}，已处理消息 {{processedMessages}}",
+				"队列消息 {{queuedMessages}}，待运行任务 {{pendingTasks}}，运行任务 {{runningTasks}} / {{limit}}，完成任务 {{completedTasks}}，已处理消息 {{processedMessages}}",
 				{
 					queuedMessages: metrics.queuedMessages,
+					pendingTasks: metrics.pendingTasks,
 					runningTasks: metrics.runningTasks,
 					limit: metrics.concurrencyLimit,
 					completedTasks: metrics.completedTasks,
@@ -785,7 +786,7 @@ export const ScanJobTasksTab = ({
 				description={scanT(
 					t,
 					"scan.tasks.queuesDescription",
-					"每个 stage 的收件箱消息、正在运行的任务、已完成的任务，以及已经处理过的消息。",
+					"每个 stage 的收件箱消息、已建待运行的任务、正在运行的任务、已完成的任务，以及已经处理过的消息。",
 				)}
 			>
 				<div className="overflow-x-auto">
@@ -805,24 +806,23 @@ export const ScanJobTasksTab = ({
 						<table className="w-full min-w-[880px] table-fixed text-sm">
 							<thead className="border-b bg-muted/30 text-left">
 								<tr>
-									<th className="w-[22%] px-4 py-3 font-medium">
+									<th className="w-[20%] px-4 py-3 font-medium">
 										{scanT(t, "scan.tasks.queue", "队列")}
 									</th>
-									<th className="w-[18%] px-4 py-3 text-right font-medium">
+									<th className="w-[14%] px-4 py-3 text-right font-medium">
 										{scanT(t, "scan.tasks.queuedMessages", "队列中的消息")}
 									</th>
-									<th className="w-[24%] px-4 py-3 text-right font-medium">
+									<th className="w-[14%] px-4 py-3 text-right font-medium">
+										{scanT(t, "scan.tasks.pendingTasks", "待运行任务")}
+									</th>
+									<th className="w-[22%] px-4 py-3 text-right font-medium">
 										{scanT(t, "scan.tasks.runningTasks", "运行中的任务")}
 									</th>
-									<th className="w-[18%] px-4 py-3 text-right font-medium">
+									<th className="w-[15%] px-4 py-3 text-right font-medium">
 										{scanT(t, "scan.tasks.completedTasks", "完成的任务")}
 									</th>
-									<th className="w-[18%] px-4 py-3 text-right font-medium">
-										{scanT(
-											t,
-											"scan.tasks.processedMessages",
-											"已处理的消息",
-										)}
+									<th className="w-[15%] px-4 py-3 text-right font-medium">
+										{scanT(t, "scan.tasks.processedMessages", "已处理的消息")}
 									</th>
 								</tr>
 							</thead>
@@ -831,14 +831,14 @@ export const ScanJobTasksTab = ({
 									const metrics = getQueueTaskMetrics(queue);
 									return (
 										<tr key={queue.id} className="border-b last:border-b-0">
-											<td className="w-[22%] px-4 py-3 align-top font-medium">
+											<td className="w-[20%] px-4 py-3 align-top font-medium">
 												{formatScanStageLabel(
 													t,
 													queue.stageName || queue.title,
 												)}
 											</td>
 											<td
-												className="w-[18%] px-4 py-3 text-right align-top"
+												className="w-[14%] px-4 py-3 text-right align-top"
 												title={metrics.title}
 											>
 												<span className="tabular-nums">
@@ -846,7 +846,15 @@ export const ScanJobTasksTab = ({
 												</span>
 											</td>
 											<td
-												className="w-[24%] px-4 py-3 text-right align-top"
+												className="w-[14%] px-4 py-3 text-right align-top"
+												title={metrics.title}
+											>
+												<span className="tabular-nums">
+													{metrics.pendingTasks}
+												</span>
+											</td>
+											<td
+												className="w-[22%] px-4 py-3 text-right align-top"
 												title={metrics.title}
 											>
 												<RunningCapacityBars
@@ -855,7 +863,7 @@ export const ScanJobTasksTab = ({
 												/>
 											</td>
 											<td
-												className="w-[18%] px-4 py-3 text-right align-top"
+												className="w-[15%] px-4 py-3 text-right align-top"
 												title={metrics.title}
 											>
 												<span className="tabular-nums">
@@ -863,7 +871,7 @@ export const ScanJobTasksTab = ({
 												</span>
 											</td>
 											<td
-												className="w-[18%] px-4 py-3 text-right align-top"
+												className="w-[15%] px-4 py-3 text-right align-top"
 												title={metrics.title}
 											>
 												<span className="tabular-nums">
@@ -908,9 +916,7 @@ export const ScanJobTasksTab = ({
 							<span>{scanT(t, "scan.field.stage", "阶段")}</span>
 							<span>{scanT(t, "scan.monitoring.task", "阶段任务")}</span>
 							<span>{scanT(t, "scan.field.runtime", "运行时长")}</span>
-							<span>
-								{scanT(t, "scan.tasks.currentActivity", "当前活动")}
-							</span>
+							<span>{scanT(t, "scan.tasks.currentActivity", "当前活动")}</span>
 							<span className="w-[4.375rem]" aria-hidden="true" />
 						</div>
 					}

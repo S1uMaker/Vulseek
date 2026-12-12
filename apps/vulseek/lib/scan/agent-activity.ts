@@ -2,6 +2,7 @@ export type AgentActivityKind =
 	| "waiting"
 	| "prompt"
 	| "goal"
+	| "retry"
 	| "reasoning"
 	| "writing"
 	| "planning"

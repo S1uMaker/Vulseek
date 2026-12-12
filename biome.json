@@ -8,7 +8,10 @@
 			"!**/dist",
 			"!**/drizzle/**",
 			"!node_modules/**",
-			"!packages/server/package.json"
+			"!packages/server/package.json",
+			"!vulseek-data/**",
+			"!vulseek-data-dev/**",
+			"!vulseek-data-release/**"
 		]
 	},
 	"assist": { "actions": { "source": { "organizeImports": "on" } } },

@@ -99,10 +99,23 @@ describe("module-fanout-filter", () => {
 		expect(isTransientRateLimitError("Invalid JSON output")).toBe(false);
 		expect(isTransientRateLimitError(null)).toBe(false);
 
-		expect(computeRateLimitRetryBackoffMs(1)).toBe(15_000);
-		expect(computeRateLimitRetryBackoffMs(2)).toBe(30_000);
-		expect(computeRateLimitRetryBackoffMs(3)).toBe(60_000);
-		expect(computeRateLimitRetryBackoffMs(5)).toBe(60_000);
+		expect(computeRateLimitRetryBackoffMs(1)).toBe(30_000);
+		expect(computeRateLimitRetryBackoffMs(2)).toBe(60_000);
+		expect(computeRateLimitRetryBackoffMs(3)).toBe(120_000);
+		expect(computeRateLimitRetryBackoffMs(4)).toBe(240_000);
+		expect(computeRateLimitRetryBackoffMs(6)).toBe(240_000);
+		expect(
+			computeRateLimitRetryBackoffMs(
+				1,
+				"Internal error: 429: Too many requests, Retry-After: 180",
+			),
+		).toBe(180_000);
+		expect(
+			computeRateLimitRetryBackoffMs(
+				1,
+				'Internal error: 429: {"retry_after": 600}',
+			),
+		).toBe(300_000);
 	});
 
 	it("detects transient model connection errors without re-running tasks that cannot recover", () => {
@@ -111,6 +124,7 @@ describe("module-fanout-filter", () => {
 			"Internal error: Connection error.: Client network socket disconnected before secure TLS connection was established (ECONNRESET)",
 			"Internal error: Connection error.: connect ECONNREFUSED 192.168.48.1:33346",
 			"Internal error: Connection error.: Headers Timeout Error (UND_ERR_HEADERS_TIMEOUT)",
+			"Internal error: The operation was aborted.",
 			"Internal error: TypeError: fetch failed",
 			"Internal error: 503: Service temporarily unavailable",
 		];
@@ -134,18 +148,20 @@ describe("module-fanout-filter", () => {
 
 		// A 429 stays re-runnable unless it reports an exhausted quota, and the
 		// rate-limit classifier itself keeps its original meaning.
-		expect(isTransientTaskError("Internal error: 429: rate limited")).toBe(true);
+		expect(isTransientTaskError("Internal error: 429: rate limited")).toBe(
+			true,
+		);
 		expect(
 			isTransientTaskError(
 				"Internal error: 429: rate limit exceeded, out of budget",
 			),
 		).toBe(false);
-		expect(isTransientRateLimitError("Internal error: 429: out of budget")).toBe(
-			true,
-		);
+		expect(
+			isTransientRateLimitError("Internal error: 429: out of budget"),
+		).toBe(true);
 		expect(isTransientConnectionError(null)).toBe(false);
 		expect(isTransientTaskError(undefined)).toBe(false);
-		expect(MAX_TRANSIENT_TASK_RETRIES).toBe(3);
+		expect(MAX_TRANSIENT_TASK_RETRIES).toBe(4);
 		expect(describeTransientTaskError("Internal error: 429: slow down")).toBe(
 			"Rate limited (429)",
 		);

@@ -2,6 +2,7 @@ type QueueTaskCounts = {
 	queuedMessageCount?: number | null;
 	queuedCount?: number | null;
 	pendingCount?: number | null;
+	pendingTaskCount?: number | null;
 	processedMessageCount?: number | null;
 	runningCount?: number | null;
 	startingCount?: number | null;
@@ -15,6 +16,7 @@ export const buildTaskQueueMetrics = (
 ) => {
 	const queuedMessages =
 		queue.queuedMessageCount ?? queue.queuedCount ?? queue.pendingCount ?? 0;
+	const pendingTasks = queue.pendingTaskCount ?? 0;
 	const runningTasks = (queue.runningCount ?? 0) + (queue.startingCount ?? 0);
 	const completedTasks = queue.completedCount;
 	const processedMessages = queue.processedMessageCount ?? 0;
@@ -25,6 +27,7 @@ export const buildTaskQueueMetrics = (
 
 	return {
 		queuedMessages,
+		pendingTasks,
 		runningTasks,
 		completedTasks,
 		processedMessages,

@@ -7,19 +7,33 @@ import { execAsync } from "../../../utils/process/execAsync";
 import { materializeTaskJobOutput } from "../artifacts/job-output-artifacts";
 import { readTaskJsonArtifact } from "../artifacts/task-artifact-paths";
 import {
+	evaluateScanJobBudget,
+	scanJobBudgetCancelMessage,
+} from "../job-budget";
+import {
 	CANDIDATE_PRODUCER_STAGE_NAMES,
 	syncVulnerabilityCandidatesFromMessage,
 } from "../persistence/candidate.repo";
 import { normalizeCandidateResultStageOutput } from "../persistence/candidate-result";
 import {
-	CANDIDATE_RESULT_STAGE_NAMES,
 	applyCandidateStageResultTx,
+	CANDIDATE_RESULT_STAGE_NAMES,
 } from "../persistence/candidate-result.repo";
 import {
 	completeTerminalTaskDispatchesRepo,
 	finalizeScanJobRepo,
 	settleScanJobRepo,
 } from "../persistence/job-settlement.repo";
+import {
+	claimNextPendingMessagesForJobRepo,
+	completeMessageDispatchRepo,
+	countMessagesBySourceTaskIdRepo,
+	failMessageDispatchRepo,
+	findMessageByIdRepo,
+	incrementProcessedMessageCountRepo,
+	type MessageRecord,
+} from "../persistence/message.repo";
+import { stampResearchFindingsMessageIdRepo } from "../persistence/research-finding.repo";
 import {
 	appendScanJobOutputTx,
 	findScanJobByIdRepo,
@@ -60,79 +74,27 @@ import {
 	listTasksByScanJobAndStageRepo,
 	listTasksByScanJobIdRepo,
 	type PendingTaskQueueMetadata,
-	transitionTaskStatusResultRepo,
 	transitionTaskStatusRepo,
+	transitionTaskStatusResultRepo,
 	updateTaskRepo,
 } from "../persistence/task.repo";
 import {
 	readCandidateIdFromTaskInputArtifact,
 	readTaskJsonArtifactForTask,
 } from "../persistence/task-artifact-resolver";
-import type { Task } from "../types";
+import {
+	persistJobAgentHomeTokenUsage,
+	persistTaskAgentHomeTokenUsage,
+	readAgentHomeSessionTokenUsage,
+} from "../runtime/agent-home-token-usage";
 import { AGENT_RUNTIME_FILE_NAMES } from "../runtime/agent-runtime-files";
+import { parseDriverStdout } from "../runtime/driver-stdout-protocol";
 import {
 	applyTaskEdgeArtifactInputFields,
 	reconstructTaskInput,
 	reconstructTaskInputFromSource,
 	reconstructTaskLaunchInput,
 } from "../runtime/reconstruct-task-input";
-import {
-	type CandidateCluster,
-	collectDispatchedCandidateClusters,
-	isDuplicateCandidateCluster,
-	readCandidateArtifactPath,
-	readCandidateObject,
-	sameCandidateCluster,
-	toCandidateCluster,
-} from "./candidate-cluster-dedup";
-import {
-	computeRateLimitRetryBackoffMs,
-	describeTransientTaskError,
-	isDuplicateTargetFingerprint,
-	isTransientRateLimitError,
-	isTransientTaskError,
-	MAX_TRANSIENT_TASK_RETRIES,
-	readModuleArtifactPath,
-	readModuleName,
-	readModulePriority,
-	readTargetArtifactPath,
-	selectPrioritizedModuleEntries,
-	shouldShortCircuitConvincedFalsePositiveCritique,
-	shouldShortCircuitFalsePositiveAnalysis,
-	shouldShortCircuitRefutedVerification,
-	type TargetFingerprint,
-	toTargetFingerprint,
-} from "./module-fanout-filter";
-import { createTaskIdForSource } from "../task-id";
-import { stampResearchFindingsMessageIdRepo } from "../persistence/research-finding.repo";
-import {
-	claimNextPendingMessagesForJobRepo,
-	completeMessageDispatchRepo,
-	countMessagesBySourceTaskIdRepo,
-	failMessageDispatchRepo,
-	findMessageByIdRepo,
-	incrementProcessedMessageCountRepo,
-	type MessageRecord,
-} from "../persistence/message.repo";
-import {
-	dispatchClaimedMessage,
-	settleCompletedAgentTask,
-} from "./message-dispatch";
-import {
-	normalizeStageInputDelivery,
-	shouldRemoveStageQueueJob,
-} from "./stage-input-delivery";
-import {
-	parseStageQueueJob,
-	shouldLaunchStageTask,
-	type MessageQueueJob,
-} from "./message-queue";
-import { parseDriverStdout } from "../runtime/driver-stdout-protocol";
-import {
-	persistJobAgentHomeTokenUsage,
-	persistTaskAgentHomeTokenUsage,
-	readAgentHomeSessionTokenUsage,
-} from "../runtime/agent-home-token-usage";
 import {
 	ensureJobAgentHome,
 	removeContainer,
@@ -151,11 +113,45 @@ import {
 	type StageContext,
 } from "../stages/full-scan-stage.runtime";
 import { resolveStageReuseContainer as resolveStageReuseContainerPolicy } from "../stages/generic-agent-container";
+import { createTaskIdForSource } from "../task-id";
+import type { Task } from "../types";
 import {
-	evaluateScanJobBudget,
-	scanJobBudgetCancelMessage,
-} from "../job-budget";
+	type CandidateCluster,
+	collectDispatchedCandidateClusters,
+	isDuplicateCandidateCluster,
+	readCandidateArtifactPath,
+	readCandidateObject,
+	sameCandidateCluster,
+	toCandidateCluster,
+} from "./candidate-cluster-dedup";
 import { resolveLaunchDisposition } from "./launch-disposition";
+import {
+	dispatchClaimedMessage,
+	settleCompletedAgentTask,
+} from "./message-dispatch";
+import {
+	type MessageQueueJob,
+	parseStageQueueJob,
+	shouldLaunchStageTask,
+} from "./message-queue";
+import {
+	computeRateLimitRetryBackoffMs,
+	describeTransientTaskError,
+	isDuplicateTargetFingerprint,
+	isTransientRateLimitError,
+	isTransientTaskError,
+	MAX_TRANSIENT_TASK_RETRIES,
+	readModuleArtifactPath,
+	readModuleName,
+	readModulePriority,
+	readTargetArtifactPath,
+	selectPrioritizedModuleEntries,
+	shouldShortCircuitConvincedFalsePositiveCritique,
+	shouldShortCircuitFalsePositiveAnalysis,
+	shouldShortCircuitRefutedVerification,
+	type TargetFingerprint,
+	toTargetFingerprint,
+} from "./module-fanout-filter";
 import {
 	type FirstStageInputOf,
 	getDownstreamEdges,
@@ -176,24 +172,27 @@ import {
 } from "./pipeline-runtime-registry";
 import { buildResearchDispatchRetryPlan } from "./research-dispatch-recovery";
 import {
-	getLaunchablePendingStageNames,
-	getPollableStageNames,
+	dispatchStageLoopPhase,
 	groupActiveTasksByStage,
 	type PendingQueueTarget,
 	type RuntimeLoopSnapshot,
 } from "./runtime-loop-snapshot";
 import { loadScanPipelineDefinitions } from "./scan-pipeline-definitions";
 import { validateStructuredOutputSchemaSource } from "./scan-pipeline-schema-contracts";
-import { ensureSurfaceCoverageFile } from "./tob-goal-coverage";
 import type {
 	StageDefinition,
 	StageExecution,
 	StageQueueScope,
 } from "./stage-definition";
 import {
+	normalizeStageInputDelivery,
+	shouldRemoveStageQueueJob,
+} from "./stage-input-delivery";
+import {
 	buildPipelineTaskUpdatePatch,
 	type PipelineTaskUpdate,
 } from "./task-update-patch";
+import { ensureSurfaceCoverageFile } from "./tob-goal-coverage";
 
 type PipelineScanJobContext = PipelineContext & {
 	scanJob: {
@@ -232,7 +231,10 @@ const RESEARCH_STAGE_IDS = new Set([
 ]);
 
 const isResearchStage = (stageName: string | undefined) =>
-	Boolean(stageName && (stageName === "research" || RESEARCH_STAGE_IDS.has(stageName)));
+	Boolean(
+		stageName &&
+			(stageName === "research" || RESEARCH_STAGE_IDS.has(stageName)),
+	);
 
 const resolveStagePersistent = async (
 	stage: Pick<
@@ -675,7 +677,9 @@ const resolveTaskAgentHomeTokenUsage = async (
 	});
 };
 
-const maybeSyncTurnTokenUsage = async <TPipelineContext extends PipelineContext>(
+const maybeSyncTurnTokenUsage = async <
+	TPipelineContext extends PipelineContext,
+>(
 	runtime: JobRuntime<TPipelineContext>,
 	task: Awaited<ReturnType<typeof findTaskByIdRepo>>,
 	stdoutContent: string,
@@ -1552,10 +1556,7 @@ const createTaskStageContext = async <
 	const taskName =
 		taskRuntime?.taskName || resolveStageTaskName(stage.id, input);
 	const stagePersistent = await resolveStagePersistent(stage);
-	const stageReuseContainer = await resolveStageReuseContainer(
-		stage,
-		stage.id,
-	);
+	const stageReuseContainer = await resolveStageReuseContainer(stage, stage.id);
 	const stageNullableOutput = await resolveStageNullableOutput(stage);
 	const stageCtx = createStageContext({
 		base: ctx,
@@ -1610,8 +1611,7 @@ const resolveStageCompletion = async (ctx: StageContext) => {
 		hasAgentOutput,
 		completed: Boolean(taskSummary.completedAt),
 		failed: taskDone?.status === "failed",
-		errorMessage:
-			typeof taskDone?.error === "string" ? taskDone.error : null,
+		errorMessage: typeof taskDone?.error === "string" ? taskDone.error : null,
 	};
 };
 
@@ -1633,6 +1633,42 @@ type PreparedStageSuccess<TOutput> = {
 const isCandidateProducerStage = (stageId: string) =>
 	(CANDIDATE_PRODUCER_STAGE_NAMES as readonly string[]).includes(stageId);
 
+const loadCandidateResultNormalizationContext = async (
+	stageId: string,
+	task: Task | null,
+) => {
+	if (!task) return undefined;
+	if (stageId === "verify-finding") {
+		const analysisArtifact = await readTaskJsonArtifactForTask(
+			task,
+			"/task/inputs/analysis.json",
+		).catch(() => null);
+		const analysisResult =
+			analysisArtifact &&
+			typeof analysisArtifact === "object" &&
+			!Array.isArray(analysisArtifact) &&
+			typeof (analysisArtifact as { result?: unknown }).result === "string"
+				? (analysisArtifact as { result: string }).result
+				: null;
+		return analysisResult ? { analysisResult } : undefined;
+	}
+	if (stageId === "triage-finding") {
+		const verifyArtifact = await readTaskJsonArtifactForTask(
+			task,
+			"/task/inputs/verification.json",
+		).catch(() => null);
+		const verificationResult =
+			verifyArtifact &&
+			typeof verifyArtifact === "object" &&
+			!Array.isArray(verifyArtifact) &&
+			typeof (verifyArtifact as { result?: unknown }).result === "string"
+				? (verifyArtifact as { result: string }).result
+				: null;
+		return verificationResult ? { verificationResult } : undefined;
+	}
+	return undefined;
+};
+
 const prepareStageSuccess = async <
 	TPipelineContext extends PipelineContext,
 	TInput,
@@ -1652,9 +1688,14 @@ const prepareStageSuccess = async <
 			? (null as TOutput)
 			: await stage.validateOutput(stageCtx, input, rawOutput)
 		: await defaultValidateOutput<TOutput>(stage.id, rawOutput);
+	const normalizationContext = await loadCandidateResultNormalizationContext(
+		stage.id,
+		currentTask,
+	);
 	const output = normalizeCandidateResultStageOutput(
 		stage.id,
 		validatedOutput,
+		normalizationContext,
 	) as TOutput;
 	const vulnerabilityCandidateId =
 		currentTask && CANDIDATE_RESULT_STAGE_NAMES.includes(stage.id as never)
@@ -2106,9 +2147,7 @@ const countWaitingQueueJobs = async (queue: {
 	const counts = await queue
 		.getJobCounts("wait", "paused", "prioritized")
 		.catch(() => ({ wait: 0, paused: 0, prioritized: 0 }));
-	return (
-		(counts.wait ?? 0) + (counts.paused ?? 0) + (counts.prioritized ?? 0)
-	);
+	return (counts.wait ?? 0) + (counts.paused ?? 0) + (counts.prioritized ?? 0);
 };
 
 const buildRuntimeLoopSnapshot = async <
@@ -2363,8 +2402,8 @@ const launchStageExecution = async <
 			elapsedMs: Date.now() - startedAt,
 			totalElapsedMs: Date.now() - launchStartedAt,
 			...extra,
-			});
-		};
+		});
+	};
 	const launchControl = await findScanJobRuntimeControlRepo(
 		runtime.ctx.scanJobId,
 	).catch(() => null);
@@ -2529,8 +2568,8 @@ const launchStageExecution = async <
 		persistentBacked &&
 		laneRuntime.threadId &&
 		!pendingTask?.stageGroupInstanceId &&
-		((laneRuntime.forkedFromTaskId ?? null) !==
-			(launched.forkedFromTaskId ?? null))
+		(laneRuntime.forkedFromTaskId ?? null) !==
+			(launched.forkedFromTaskId ?? null)
 	) {
 		const staleLaneRuntime = laneRuntime;
 		if (staleLaneRuntime.containerName) {
@@ -3174,7 +3213,10 @@ const inspectActiveStageTask = async <TPipelineContext extends PipelineContext>(
 						fs.rm(path.join(taskDir, "output.json"), { force: true }),
 					]).catch(() => {});
 				}
-				const backoffMs = computeRateLimitRetryBackoffMs(nextAttempt);
+				const backoffMs = computeRateLimitRetryBackoffMs(
+					nextAttempt,
+					errorMessage,
+				);
 				const requeued = await transitionTaskStatusRepo({
 					taskId: task.taskId,
 					from: ["running", "starting", "launched"],
@@ -3258,8 +3300,8 @@ const inspectActiveStageTask = async <TPipelineContext extends PipelineContext>(
 	const exitCode = extractDriverExitCode(completion.stdoutContent);
 	if (exitCode !== null) {
 		stepStartedAt = Date.now();
-		const driverErrorMessage =
-			parseDriverStdout(completion.stdoutContent).latestLog?.message;
+		const driverErrorMessage = parseDriverStdout(completion.stdoutContent)
+			.latestLog?.message;
 		const driverExitMessage =
 			exitCode === 0
 				? "ACP driver exited before task completion"
@@ -3753,9 +3795,7 @@ const materializeOutputQueueExecution = async <
 		}
 		return { action: "launch", execution: { taskId: existing.taskId, input } };
 	}
-	const output = await findMessageByIdRepo(job.messageId).catch(
-		() => null,
-	);
+	const output = await findMessageByIdRepo(job.messageId).catch(() => null);
 	if (!output) {
 		return { action: "consumed" };
 	}
@@ -4035,9 +4075,7 @@ const retryPendingDownstreamDispatches = async <
 	)
 		.filter((task) => {
 			const stage = runtime.stageStates.get(task.stageName)?.stage;
-			return (
-				normalizeStageInputDelivery(stage?.inputDelivery) === "poll"
-			);
+			return normalizeStageInputDelivery(stage?.inputDelivery) === "poll";
 		})
 		.map((task) => task.taskId);
 	const claimed = await claimNextPendingMessagesForJobRepo(
@@ -4165,91 +4203,49 @@ const runJobLoop = async <TPipelineContext extends PipelineContext>(
 		const groupBackfillElapsedMs = Date.now() - groupBackfillStartedAt;
 		progressed = groupBackfill.count > 0 || progressed;
 
-		const launchedByStage = new Map<string, number>(groupBackfill.byStage);
-
 		// Tasks that already exist get the free slots first. A re-queued task
 		// (rate limited, connection error) would otherwise lose every slot to
 		// new inbox messages and wait behind the whole queue.
-		const pendingLaunchStartedAt = Date.now();
-		let pendingLaunchCount = 0;
-		const pendingLaunchTimings: Array<{
-			stageName: string;
-			elapsedMs: number;
-			launchedCount: number;
-		}> = [];
-		for (const stageName of getLaunchablePendingStageNames(snapshot)) {
-			if (runtime.stopRequested) {
-				return;
-			}
-			const stageState = runtime.stageStates.get(stageName);
-			const policy = snapshot.stagePolicies.get(stageName);
-			if (!stageState || !policy) continue;
-			const stagePendingStartedAt = Date.now();
-			const launchedCount = await launchPendingStageTasks(
-				runtime,
-				stageState,
-				snapshot.pendingTaskMetadata,
-				{
-					concurrencyLimit: policy.concurrency,
-					activeCount:
-						(snapshot.activeCountByStage.get(stageName) ?? 0) +
-						(launchedByStage.get(stageName) ?? 0),
-					enabled: !policy.disabled,
-				},
-			);
-			pendingLaunchTimings.push({
-				stageName,
-				elapsedMs: Date.now() - stagePendingStartedAt,
-				launchedCount,
-			});
-			pendingLaunchCount += launchedCount;
-			launchedByStage.set(
-				stageName,
-				(launchedByStage.get(stageName) ?? 0) + launchedCount,
-			);
-			progressed = launchedCount > 0 || progressed;
+		const dispatchPass = await dispatchStageLoopPhase({
+			snapshot,
+			initialLaunchedByStage: groupBackfill.byStage,
+			isStopRequested: () => runtime.stopRequested,
+			launchPendingStage: async (args) => {
+				const stageState = runtime.stageStates.get(args.stageName);
+				if (!stageState) return 0;
+				return await launchPendingStageTasks(
+					runtime,
+					stageState,
+					snapshot.pendingTaskMetadata,
+					{
+						concurrencyLimit: args.concurrencyLimit,
+						activeCount: args.activeCount,
+						enabled: args.enabled,
+					},
+				);
+			},
+			backfillStage: async (args) => {
+				const stageState = runtime.stageStates.get(args.stageName);
+				if (!stageState) return 0;
+				return await backfillStageQueue(runtime, stageState, undefined, {
+					concurrencyLimit: args.concurrencyLimit,
+					activeCount: args.activeCount,
+					enabled: args.enabled,
+				});
+			},
+		});
+		if (dispatchPass.stopped) {
+			return;
 		}
-		const pendingLaunchElapsedMs = Date.now() - pendingLaunchStartedAt;
-
-		const stageBackfillTimings: Array<{
-			stageName: string;
-			elapsedMs: number;
-			launchedCount: number;
-		}> = [];
-		let stageBackfillLaunchedCount = 0;
-		for (const stageName of getPollableStageNames(snapshot)) {
-			if (runtime.stopRequested) {
-				return;
-			}
-			const stageState = runtime.stageStates.get(stageName);
-			const policy = snapshot.stagePolicies.get(stageName);
-			if (!stageState || !policy) continue;
-			const stageBackfillStartedAt = Date.now();
-			const launchedCount = await backfillStageQueue(
-				runtime,
-				stageState,
-				undefined,
-				{
-					concurrencyLimit: policy.concurrency,
-					activeCount:
-						(snapshot.activeCountByStage.get(stageName) ?? 0) +
-						(launchedByStage.get(stageName) ?? 0),
-					enabled: !policy.disabled,
-				},
-			);
-			const elapsedMs = Date.now() - stageBackfillStartedAt;
-			stageBackfillTimings.push({
-				stageName: stageState.stageName,
-				elapsedMs,
-				launchedCount,
-			});
-			stageBackfillLaunchedCount += launchedCount;
-			launchedByStage.set(
-				stageName,
-				(launchedByStage.get(stageName) ?? 0) + launchedCount,
-			);
-			progressed = launchedCount > 0 || progressed;
-		}
+		const {
+			pendingLaunchCount,
+			pendingLaunchElapsedMs,
+			pendingLaunchTimings,
+			stageBackfillLaunchedCount,
+			stageBackfillTimings,
+		} = dispatchPass;
+		progressed =
+			pendingLaunchCount > 0 || stageBackfillLaunchedCount > 0 || progressed;
 		const totalLaunchedCount =
 			groupBackfill.count + stageBackfillLaunchedCount + pendingLaunchCount;
 		const settlementStatus = await trySettleScanJob(runtime.ctx.scanJobId);
@@ -4442,7 +4438,10 @@ const resolveResearchDeadlineFromStageInput = async <
 	stageInput: unknown,
 ) => {
 	const scanJob = (runtime.ctx as unknown as PipelineScanJobContext).scanJob;
-	if (!scanJob?.pipelineId || !runtime.pipeline.stages.some((stage) => stage.id === "research-scope")) {
+	if (
+		!scanJob?.pipelineId ||
+		!runtime.pipeline.stages.some((stage) => stage.id === "research-scope")
+	) {
 		return null;
 	}
 	const input =
@@ -4864,10 +4863,7 @@ const notifyStageInboundMessageCount = async <
 				stageCtx.laneIndex !== null
 					? await stageCtx.laneDir()
 					: await stageCtx.taskDir();
-			const stdinPath = path.join(
-				stageDir,
-				AGENT_RUNTIME_FILE_NAMES.stdin,
-			);
+			const stdinPath = path.join(stageDir, AGENT_RUNTIME_FILE_NAMES.stdin);
 			await writeDriverTaskToInputFile({
 				inputPath: stdinPath,
 				taskInput: buildRuntimeNotify(messageCount),
@@ -4990,9 +4986,9 @@ const dispatchPipelineMessage = async <
 			completeDispatch: completeMessageDispatchRepo,
 		});
 	} catch (error) {
-		const control = await findScanJobRuntimeControlRepo(runtime.ctx.scanJobId).catch(
-			() => null,
-		);
+		const control = await findScanJobRuntimeControlRepo(
+			runtime.ctx.scanJobId,
+		).catch(() => null);
 		if (
 			control?.status === "canceled" ||
 			control?.status === "failed" ||

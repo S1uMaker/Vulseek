@@ -26,6 +26,9 @@ const getActivityBadgeClassName = (kind: string) => {
 	if (kind === "usage" || kind === "result") {
 		return "border-slate-200 bg-slate-100 text-slate-700 dark:border-slate-500/60 dark:bg-slate-900/70 dark:text-slate-100";
 	}
+	if (kind === "retry") {
+		return "border-orange-200 bg-orange-100 text-orange-700 dark:border-orange-500/60 dark:bg-orange-950/50 dark:text-orange-100";
+	}
 	if (kind === "reasoning" || kind === "planning") {
 		return "border-amber-200 bg-amber-100 text-amber-700 dark:border-amber-500/60 dark:bg-amber-950/50 dark:text-amber-100";
 	}

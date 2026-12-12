@@ -1170,11 +1170,14 @@ stages:
 
         Use the installed skill named verify-finding as your working method ($VULSEEK_AGENT_HOME/skills/verify-finding/SKILL.md).
         Read the JSON files referenced above before verification.
-        Do not repeat broad exploration. Independently verify whether the cited files, lines, call paths, trigger conditions, and PoC behavior really hold in /workspace/repo (if running a reproducer, always wrap with `timeout 15s ...`).
+        Do not repeat broad exploration. Independently verify whether the cited files, lines, call paths, trigger conditions, and PoC behavior really hold in /workspace/repo (if running a reproducer, always wrap with `timeout 15s ...`), and actively search for counter-examples: verify untrusted reachability, check for auth/permission guards, check for upstream sanitization/validation/filters, and verify attacker input controllability.
         Write a concise markdown verification report to {{reportPath}}.
         Write every task artifact only under task_dir.
         Set id to {{taskId}}, reportPath to {{reportPath}}, runtimeSeconds to null if unknown.
-        Set result to the exact JSON string "true", "likely", or "false" (never a boolean).
+        Set result to the exact JSON string "true", "likely", or "false" (never a boolean):
+        - "true": core facts, reachability, paths, lack of blocking guards/filters, and trigger conditions are confirmed. Never use "true" when analysis_result is likely_vulnerability or plausible_but_unproven.
+        - "likely": most core facts hold, but reachability, controllability, guard bypass, or trigger uncertainty remains (including when analysis_result is likely_vulnerability).
+        - "false": a counter-example holds (unreachable/dead/test-only code, existing auth/filter blocks the flow, input is not attacker-controllable) or a central factual claim is absent or contradicted.
       inputDelivery: prompt
       prepareRepository: none
       includePolicy: false
@@ -1256,7 +1259,8 @@ stages:
 
         Read the JSON files referenced above before triage.
         Use verify only as a factual sanity-check input. Do not reinterpret verify as a security verdict.
-        Classify whether the sanity-checked facts amount to a security issue, non-security bug, hardening finding, or unresolved review item.
+        Classify whether the sanity-checked facts amount to security_issue, non_security, hardening, or needs_review:
+        - Use needs_review when verify_result is "likely" and no disqualifier applies, or when unresolved uncertainty prevents confirming security_issue without proving a disqualifier. Do not emit security_issue when verify_result is "likely".
         Evaluate disqualifiers before assigning the final security classification. Set disqualifier to null and disqualifierReason to null when no disqualifier applies. If a disqualifier applies, set disqualifierReason to the concrete evidence-based reason.
         - D-0: the vulnerability hypothesis is disproven by code, runtime evidence, or verification facts.
         - D-1: the affected path is only test, mock, example, fixture, sample, benchmark, or dead code.

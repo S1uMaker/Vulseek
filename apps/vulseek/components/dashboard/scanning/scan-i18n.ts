@@ -165,9 +165,9 @@ export const formatAnalysisResultLabel = (
 };
 
 const TRUTH_RESULT_DEFAULTS: Record<string, string> = {
-	true: "True",
-	likely: "Likely",
-	false: "False",
+	true: "Facts True",
+	likely: "Facts Likely",
+	false: "Facts False",
 };
 
 export const formatTruthResultLabel = (
@@ -207,9 +207,14 @@ export const formatTriageResultLabel = (
 
 export type ScanJobPipelineKind = "full" | "delta" | "research" | "tob-goal";
 
-export const resolveScanJobPipelineKind = (job: {
-	pipelineSlug?: string | null;
-} | null | undefined): ScanJobPipelineKind => {
+export const resolveScanJobPipelineKind = (
+	job:
+		| {
+				pipelineSlug?: string | null;
+		  }
+		| null
+		| undefined,
+): ScanJobPipelineKind => {
 	if (job?.pipelineSlug === "delta") return "delta";
 	if (job?.pipelineSlug === "research") return "research";
 	if (job?.pipelineSlug === "tob-goal") return "tob-goal";

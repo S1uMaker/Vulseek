@@ -20,6 +20,7 @@
 	"exclude": [
 		"**/dist",
 		"tsup.ts",
+		"src/services/dockerfiles/vulseek-acp-activity.test.mjs",
 		"src/services/dockerfiles/vulseek-acp-driver.mjs",
 		"src/services/dockerfiles/vulseek-acp-driver.test.mjs",
 		"src/services/dockerfiles/vulseek-pi-acp.mjs",

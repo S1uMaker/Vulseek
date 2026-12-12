@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
+	dispatchStageLoopPhase,
 	getLaunchablePendingStageNames,
 	getPollableStageNames,
 	groupActiveTasksByStage,
@@ -54,10 +55,7 @@ test("launches pending database tasks even when Redis has no Messages", () => {
 							concurrency: 1,
 						},
 					],
-					[
-						"hunter",
-						{ stageName: "hunter", disabled: false, concurrency: 8 },
-					],
+					["hunter", { stageName: "hunter", disabled: false, concurrency: 8 }],
 				]),
 			}),
 		),
@@ -79,8 +77,14 @@ test("polls stages with pending Messages and available concurrency", () => {
 				]),
 				stagePolicies: new Map([
 					["hunter", { stageName: "hunter", disabled: false, concurrency: 8 }],
-					["orchestrator", { stageName: "orchestrator", disabled: false, concurrency: 1 }],
-					["verify-finding", { stageName: "verify-finding", disabled: false, concurrency: 1 }],
+					[
+						"orchestrator",
+						{ stageName: "orchestrator", disabled: false, concurrency: 1 },
+					],
+					[
+						"verify-finding",
+						{ stageName: "verify-finding", disabled: false, concurrency: 1 },
+					],
 				]),
 			}),
 		),
@@ -105,4 +109,42 @@ test("groups active tasks with one database result", () => {
 			["track-review", ["three"]],
 		],
 	);
+});
+
+test("launches re-queued pending tasks before back-filling new inbox messages", async () => {
+	const callOrder: string[] = [];
+	const pass = await dispatchStageLoopPhase({
+		snapshot: snapshot({
+			activeCountByStage: new Map([["analyze-finding", 1]]),
+			pendingTargets: [
+				{
+					taskId: "retry-task-1",
+					stageName: "analyze-finding",
+					groupInstanceId: null,
+				},
+			],
+			pendingMessageCountBySourceStage: new Map([["analyze-finding", 12]]),
+			stagePolicies: new Map([
+				[
+					"analyze-finding",
+					{ stageName: "analyze-finding", disabled: false, concurrency: 2 },
+				],
+			]),
+		}),
+		launchPendingStage: async ({ activeCount, concurrencyLimit }) => {
+			callOrder.push(`pending:${activeCount}/${concurrencyLimit}`);
+			return activeCount < concurrencyLimit ? 1 : 0;
+		},
+		backfillStage: async ({ activeCount, concurrencyLimit }) => {
+			callOrder.push(`backfill:${activeCount}/${concurrencyLimit}`);
+			return activeCount < concurrencyLimit ? 1 : 0;
+		},
+	});
+
+	assert.equal(pass.stopped, false);
+	if (!pass.stopped) {
+		assert.deepEqual(callOrder, ["pending:1/2", "backfill:2/2"]);
+		assert.equal(pass.pendingLaunchCount, 1);
+		assert.equal(pass.stageBackfillLaunchedCount, 0);
+	}
 });

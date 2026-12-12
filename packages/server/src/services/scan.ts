@@ -297,6 +297,7 @@ type QueuePendingCountView = {
 	canceledCount: number;
 	totalCount: number;
 	pendingCount: number;
+	pendingTaskCount: number;
 };
 
 const IN_PROGRESS_TASK_STAGE_ORDER: Record<
@@ -1079,6 +1080,7 @@ const listQueuePendingCountsByScanJobId = async (
 				canceledCount: getStatusCount("canceled"),
 				totalCount: stageCounts.reduce((total, row) => total + row.count, 0),
 				pendingCount: queuedMessageCount,
+				pendingTaskCount: getStatusCount("pending"),
 			};
 		}),
 	);
@@ -5259,14 +5261,10 @@ const runPipelineFromSnapshot = async (
 		} else {
 			const runtime = startPipelineRuntime(pipeline, context);
 			void runtime.completionPromise.catch(async (error) => {
-				if (
-					error instanceof Error &&
-					error.name === "ScanJobCancelledError"
-				) {
+				if (error instanceof Error && error.name === "ScanJobCancelledError") {
 					return;
 				}
-				const message =
-					error instanceof Error ? error.message : String(error);
+				const message = error instanceof Error ? error.message : String(error);
 				console.log(
 					"[scan-v3]",
 					JSON.stringify({

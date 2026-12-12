@@ -1,11 +1,10 @@
-import { db } from "@vulseek/server/db";
+import type { db } from "@vulseek/server/db";
 import {
 	messages,
-	tasks,
+	type tasks,
 	vulnerabilityCandidates,
 } from "@vulseek/server/db/schema";
 import { and, desc, eq } from "drizzle-orm";
-import { readCandidateIdFromTaskInputArtifact } from "./task-artifact-resolver";
 import {
 	analysisSchema,
 	triageSchema,
@@ -16,6 +15,7 @@ import {
 	compareCandidateResultVersions,
 	normalizeCandidateResultStageOutput,
 } from "./candidate-result";
+import { readCandidateIdFromTaskInputArtifact } from "./task-artifact-resolver";
 
 export const CANDIDATE_RESULT_STAGE_NAMES = [
 	"analyze-finding",
@@ -146,10 +146,7 @@ export const applyCandidateStageResultTx = async (
 		.where(
 			and(
 				eq(vulnerabilityCandidates.scanJobId, task.scanJobId),
-				eq(
-					vulnerabilityCandidates.vulnerabilityCandidateId,
-					candidateId,
-				),
+				eq(vulnerabilityCandidates.vulnerabilityCandidateId, candidateId),
 			),
 		)
 		.limit(1)
@@ -181,6 +178,10 @@ export const applyCandidateStageResultTx = async (
 		stageName,
 		output: parsedOutput.data,
 		resultAt,
+		context: {
+			analysisResult: existing.analysisResult,
+			verificationResult: existing.verificationResult,
+		},
 	});
 	await tx
 		.update(vulnerabilityCandidates)
@@ -192,10 +193,7 @@ export const applyCandidateStageResultTx = async (
 		.where(
 			and(
 				eq(vulnerabilityCandidates.scanJobId, task.scanJobId),
-				eq(
-					vulnerabilityCandidates.vulnerabilityCandidateId,
-					candidateId,
-				),
+				eq(vulnerabilityCandidates.vulnerabilityCandidateId, candidateId),
 			),
 		);
 	return true;
